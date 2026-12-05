@@ -123,7 +123,80 @@ function pushOut(p,rad) { const ci=Math.floor(p.x/CELL),cj=Math.floor(p.z/CELL);
 const liveMaterials=new Map();
 function material(color){if(!liveMaterials.has(color))liveMaterials.set(color,new THREE.MeshLambertMaterial({color,flatShading:true}));return liveMaterials.get(color);}
 const ico=new THREE.IcosahedronGeometry(1,0),rockGeo=new THREE.IcosahedronGeometry(1,1);
-const logGeo=new THREE.CylinderGeometry(.63,1,1,7),crownGeo=new THREE.CylinderGeometry(.06,1,1,8,1),leafGeo=new THREE.DodecahedronGeometry(1,0);
+const logGeo = new THREE.CylinderGeometry(.58, 1, 1, 11);
+
+function grainTexture(wood) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#e0dbd1';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < (wood ? 2300 : 6500); i++) {
+    const x = between(0, 256), y = between(-45, 256);
+    const length = wood ? between(6, 48) : between(2, 8);
+    g.strokeStyle = i % 3 ? (wood ? '#483c304a' : '#65574645') : '#fff8e690';
+    g.lineWidth = wood ? between(.6, 2.4) : .8;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + 2, y + length * .5, x + (wood ? -1 : 3), y + length);
+    g.stroke();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  if (wood) map.repeat.set(2, 3);
+  return map;
+}
+const barkMap = grainTexture(true), furMap = grainTexture(false);
+
+// Une branche découpée est réutilisée sur chaque étage du houppier.
+function foliage(pine) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext('2d');
+  function twig(x, y, endX, endY, width) {
+    g.strokeStyle = '#796d56'; g.lineWidth = width;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(endX, endY); g.stroke();
+  }
+  twig(128, 253, 127, 9, 3);
+  for (let i = 0; i < 24; i++) {
+    const t = i / 24, side = i % 2 ? 1 : -1;
+    const y = 247 - t * 225, reach = (1 - t * .82) * between(88, 123);
+    const lift = between(23, 55);
+    twig(128, y, 128 + side * reach, y - lift, 1.8);
+    for (let j = 0; j < (pine ? 100 : 27); j++) {
+      const u = random(), x = 128 + side * reach * u, v = y - lift * u;
+      const shade = Math.floor(between(126, 250));
+      g.fillStyle = g.strokeStyle = `rgb(${shade} ${shade} ${shade - 9})`;
+      g.beginPath();
+      if (pine) {
+        g.lineWidth = between(1.4, 3);
+        g.moveTo(x, v);
+        g.lineTo(x + side * between(5, 16), v + (j % 2 ? 1 : -1) * between(6, 17));
+        g.stroke();
+      } else {
+        g.ellipse(x + between(-6, 6), v + between(-10, 10), between(4, 8), between(7, 12), side * .7, 0, TAU);
+        g.fill();
+      }
+    }
+  }
+  const planes = [];
+  for (let i = 0; i < 8; i++) {
+    const plane = new THREE.PlaneGeometry(1.05, 1.34, 2, 2);
+    const p = plane.attributes.position;
+    for (let j = 0; j < p.count; j++) {
+      const along = (p.getY(j) + .67) / 1.34;
+      p.setXYZ(j, p.getX(j), (pine ? .42 : .08) + along * (pine ? -.65 : (i % 2 ? .72 : -.36)) - Math.abs(p.getX(j)) * .34, along * (pine ? 1 : .9));
+    }
+    plane.rotateY(i * TAU / 8 + between(-.09, .09));
+    plane.computeVertexNormals(); planes.push(plane);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const geometry = mergeGeometries(planes);
+  const mat = new THREE.MeshLambertMaterial({ map, alphaTest: .32, side: THREE.DoubleSide });
+  return { geometry, mat, pixels: g.getImageData(0, 0, 256, 256).data };
+}
+const pineSpray = foliage(true), leafSpray = foliage(false);
     const pathX = (z) => 5 * Math.sin((z + 4) * .055) + 12 * Math.sin((z + 4) * .013);
     const pathDistance = (x, z) => Math.abs(x - pathX(z));
     function heightAt(x, z) {
@@ -216,12 +289,11 @@ const logGeo=new THREE.CylinderGeometry(.63,1,1,7),crownGeo=new THREE.CylinderGe
       if (Math.hypot(x, z) < 58) shadow(scene, x - .35, z + .4, radius * 4.4, radius * 3.2, .58);
       if (pine) {
         const leafColor = choose(needles);
-        for (let layer = 0; layer < 4; layer++) {
-          const width = h * (.253 - .038 * layer) * between(.89, 1.12);
-          scatter(crownGeo, new THREE.Color(leafColor).multiplyScalar(.78 + layer * .155),
-            x + between(-.19, .19), y + h * (.435 + .147 * layer), z + between(-.2, .2),
-            width, h * (.42 - .019 * layer), width * between(.88, 1.13),
-            between(-.07, .07), turn + layer * .28, between(-.065, .065));
+        for (let layer = 0; layer < 8; layer++) {
+          const width = h * (.29 - .035 * layer) * between(.88, 1.12);
+          scatter(pineSpray.geometry, new THREE.Color(leafColor).multiplyScalar(.92 + layer * .065),
+            x, y + h * (.34 + .094 * layer), z, width, width, width * between(.92, 1.08),
+            between(-.08, .08), turn + layer * 2.4, between(-.08, .08));
         }
       } else {
         for (let limb = 0; limb < 5; limb++) {
@@ -234,7 +306,7 @@ const logGeo=new THREE.CylinderGeometry(.63,1,1,7),crownGeo=new THREE.CylinderGe
           scatter(logGeo, trunkColor, x + dx * .5, y + (top + h * .47) * .5, z + dz * .5,
             radius * .53, branchLength, radius * .56, dz / branchLength, 0, -dx / branchLength);
           const width = between(.17, .26) * h;
-          scatter(leafGeo, choose(broadleaf), x + dx, y + top, z + dz, width, width * .78, width * 1.1, .26, a, .38);
+          scatter(leafSpray.geometry, choose(broadleaf), x + dx, y + top, z + dz, width * 1.3, width, width * 1.3, .26, a, .38);
         }
       }
     }
@@ -345,9 +417,21 @@ const logGeo=new THREE.CylinderGeometry(.63,1,1,7),crownGeo=new THREE.CylinderGe
       scatter(ico, color, x, y + size * .54, z, size * 1.28, size * .43, size * .87, -.15, between(0, TAU), .2);
     }
     for (const [geometry, instances] of templates) {
-      const batch = new THREE.InstancedMesh(geometry, new THREE.MeshLambertMaterial({
-        flatShading: true, side: geometry === tuft || geometry === fern ? THREE.DoubleSide : THREE.FrontSide
-      }), instances.length);
+      const spray = geometry === pineSpray.geometry ? pineSpray : geometry === leafSpray.geometry ? leafSpray : null;
+      const mat = spray ? spray.mat : new THREE.MeshLambertMaterial({
+        map: geometry === logGeo ? barkMap : null, flatShading: geometry !== logGeo,
+        side: geometry === tuft || geometry === fern ? THREE.DoubleSide : THREE.FrontSide
+      });
+      const batch = new THREE.InstancedMesh(geometry, mat, instances.length);
+      if (spray) batch.raycast = function(ray, hits) {
+        const branches = [];
+        THREE.InstancedMesh.prototype.raycast.call(this, ray, branches);
+        for (const hit of branches) {
+          const x = clamp(Math.floor(hit.uv.x * 256), 0, 255);
+          const y = clamp(Math.floor((1 - hit.uv.y) * 256), 0, 255);
+          if (spray.pixels[(y * 256 + x) * 4 + 3] >= 82) hits.push(hit);
+        }
+      };
       instances.forEach(({ matrix, color }, i) => {
         batch.setMatrixAt(i, matrix);
         batch.setColorAt(i, color);
@@ -373,22 +457,39 @@ const SPECIES = {
 const POP = { cerf: 12, chevreuil: 17, sanglier: 14, blaireau: 10, lapin: 27, renard: 10 };
 const ZONES = { head: { label: 'Tête', pts: 250 }, heart: { label: 'Cœur', pts: 400 }, body: { label: 'Corps', pts: 100 }, leg: { label: 'Patte', pts: 40 } };
 
-const OUTLINE = new THREE.MeshBasicMaterial({ color: '#17120d', side: THREE.BackSide });
-const SPH = new THREE.SphereGeometry(0.5, 14, 10);
-const mDark = toon('#1b1510'), mWhite = toon('#efe8dc');
-
-function part(parent, geo, mat, x, y, z, zone, a, outline = true) {
+const SPH = new THREE.SphereGeometry(0.5, 16, 12);
+const coats = new Map();
+function coat(color) {
+  if (!coats.has(color)) coats.set(color, new THREE.MeshLambertMaterial({ color, map: furMap }));
+  return coats.get(color);
+}
+const mDark = new THREE.MeshStandardMaterial({ color: '#231e1a', roughness: .36 });
+const mWhite = coat('#efe8dc');
+const torsos = new Map();
+function torso(type) {
+  if (torsos.has(type)) return torsos.get(type);
+  const geo = SPH.clone(), p = geo.attributes.position;
+  const stocky = type === 'sanglier', haunch = type === 'lapin';
+  for (let i = 0; i < p.count; i++) {
+    const z = p.getZ(i), front = Math.exp(-((z - .23) ** 2) / .025);
+    const rear = Math.exp(-((z + .23) ** 2) / .04);
+    p.setXYZ(i, p.getX(i) * (.91 + .23 * front + .20 * rear),
+      p.getY(i) * (.84 + (stocky ? .53 : .27) * front + (haunch ? .50 : .18) * rear)
+        + (stocky ? .12 * front : haunch ? .08 * rear : 0), z);
+  }
+  geo.computeVertexNormals(); torsos.set(type, geo);
+  return geo;
+}
+function part(parent, geo, mat, x, y, z, zone, a) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z); m.castShadow = true; m.userData = { zone, animal: a };
-  parent.add(m);
-  if (outline) { const o = new THREE.Mesh(geo, OUTLINE); o.scale.setScalar(1.08); o.raycast = noRay; m.add(o); }
-  return m;
+  parent.add(m); return m;
 }
-function ell(parent, mat, sx, sy, sz, x, y, z, zone, a, outline = true) {
-  const m = part(parent, SPH, mat, x, y, z, zone, a, outline); m.scale.set(sx, sy, sz); return m;
+function ell(parent, mat, sx, sy, sz, x, y, z, zone, a) {
+  const m = part(parent, SPH, mat, x, y, z, zone, a); m.scale.set(sx, sy, sz); return m;
 }
-function cyl(parent, mat, r1, r2, len, x, y, z, rx, rz, zone, a, outline = true) {
-  const m = part(parent, new THREE.CylinderGeometry(r1, r2, len, 6), mat, x, y, z, zone, a, outline);
+function cyl(parent, mat, r1, r2, len, x, y, z, rx, rz, zone, a) {
+  const m = part(parent, new THREE.CylinderGeometry(r1, r2, len, 8), mat, x, y, z, zone, a);
   m.rotation.set(rx || 0, 0, rz || 0); return m;
 }
 function textSprite(t, color) {
@@ -403,53 +504,67 @@ const ALERT_MAT = textSprite('!', '#ffb02e'), SLEEP_MAT = textSprite('z', '#cfe3
 function buildAnimal(type) {
   const S = SPECIES[type], a = { type, S };
   const root = new THREE.Group(); a.root = root;
-  const mCol = toon(S.col), mBelly = toon(S.belly), mLeg = S.legCol ? toon(S.legCol) : mCol;
+  const mCol = coat(S.col), mBelly = coat(S.belly), mLeg = S.legCol ? coat(S.legCol) : mCol;
   const body = new THREE.Group(); body.position.y = a.baseY = S.leg + S.h * 0.45; root.add(body); a.body = body;
 
-  ell(body, mCol, S.w, S.h, S.l, 0, 0, 0, 'body', a);
-  ell(body, mBelly, S.w * 0.85, S.h * 0.7, S.l * 0.8, 0, -S.h * 0.18, 0, 'body', a, false);
+  part(body, torso(type), mCol, 0, 0, 0, 'body', a).scale.set(S.w, S.h, S.l);
+  ell(body, mBelly, S.w * 0.85, S.h * 0.7, S.l * 0.8, 0, -S.h * 0.18, 0, 'body', a);
   const heart = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.045, S.h * 0.17), 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   heart.position.set(0, -S.h * 0.1, S.l * 0.24); heart.userData = { zone: 'heart', animal: a }; body.add(heart);
 
-  if (S.mane) ell(body, toon('#261d17'), S.w * 0.35, S.h * 0.45, S.l * 0.7, 0, S.h * 0.36, S.l * 0.05, 'body', a, false);
-  if (S.rump) ell(body, mWhite, S.w * 0.7, S.h * 0.55, 0.1, 0, 0.02, -S.l * 0.46, 'body', a, false);
+  if (S.mane) ell(body, coat('#261d17'), S.w * 0.35, S.h * 0.45, S.l * 0.7, 0, S.h * 0.36, S.l * 0.05, 'body', a);
+  if (S.rump) ell(body, mWhite, S.w * 0.7, S.h * 0.55, 0.1, 0, 0.02, -S.l * 0.46, 'body', a);
   if (S.puff) ell(body, mWhite, 0.1, 0.1, 0.1, 0, S.h * 0.15, -S.l * 0.5, 'body', a);
   if (S.bushy) {
     const g = new THREE.Group(); g.position.set(0, S.h * 0.15, -S.l * 0.45); g.rotation.x = -2.2; body.add(g); a.tail = g;
     ell(g, mCol, 0.13, 0.48, 0.13, 0, 0.24, 0, 'body', a);
-    ell(g, mWhite, 0.09, 0.12, 0.09, 0, 0.47, 0, 'body', a, false);
+    ell(g, mWhite, 0.09, 0.12, 0.09, 0, 0.47, 0, 'body', a);
   } else if (!S.puff) {
     const g = new THREE.Group(); g.position.set(0, S.h * 0.3, -S.l * 0.47); g.rotation.x = -2.5; body.add(g); a.tail = g;
-    ell(g, mCol, S.w * 0.12, S.h * 0.3, S.w * 0.1, 0, S.h * 0.12, 0, 'body', a, false);
+    ell(g, mCol, S.w * 0.12, S.h * 0.3, S.w * 0.1, 0, S.h * 0.12, 0, 'body', a);
   }
 
   // Pattes
   a.legs = [];
   const L = S.leg + S.h * 0.1;
-  const legGeo = new THREE.CylinderGeometry(S.legR, S.legR * 0.7, L, 6);
+  const shinGeo = new THREE.CylinderGeometry(S.legR * .72, S.legR * .5, L * .49, 8);
   const lx = S.w * 0.3, lz = S.l * 0.33;
   [[lx, lz, 0, 1], [-lx, lz, Math.PI, 1], [lx, -lz, Math.PI, -1], [-lx, -lz, 0, -1]].forEach(([x, z, off, front]) => {
     const piv = new THREE.Group(); piv.position.set(x, -S.h * 0.35, z); body.add(piv);
-    part(piv, legGeo, mLeg, 0, -L / 2, 0, 'leg', a);
-    a.legs.push({ piv, off, front });
+    const thigh = S.legR * (front < 0 ? 3.5 : 2.5);
+    ell(piv, mCol, thigh, L * .8, thigh * 1.15, 0, -L * .17, 0, 'leg', a);
+    const knee = new THREE.Group(); knee.position.y = -L * .52; piv.add(knee);
+    part(knee, shinGeo, mLeg, 0, -L * .22, 0, 'leg', a);
+    ell(knee, mLeg, S.legR * 1.8, S.legR * 1.4, S.legR * (S.hop ? 4 : 2.4),
+      0, -L * .48 + S.legR * .6, S.legR * .45, 'leg', a);
+    a.legs.push({ piv, knee, off, front });
   });
 
   // Cou + tête
   const neck = new THREE.Group(); neck.position.set(0, S.h * 0.2, S.l * 0.4); body.add(neck); a.neck = neck;
   const nl = S.neck;
-  if (nl > 0.08) { const n = cyl(neck, mCol, S.w * 0.2, S.w * 0.3, nl, 0, nl * 0.4, nl * 0.25, 0.55, 0, 'body', a); }
+  if (nl > .08) ell(neck, mCol, S.w * .58, nl * 1.35, S.w * .65, 0, nl * .4, nl * .25, 'body', a).rotation.x = .55;
   const headG = new THREE.Group(); headG.position.set(0, nl * 0.8, nl * 0.45 + S.head[2] * 0.15); neck.add(headG);
   const [hw, hh, hl] = S.head;
   ell(headG, S.stripes ? mWhite : mCol, hw, hh, hl, 0, 0, hl * 0.25, 'head', a);
-  if (S.snout) cyl(headG, toon('#5a463c'), hw * 0.3, hw * 0.34, 0.08, 0, -hh * 0.08, hl * 0.74, Math.PI / 2, 0, 'head', a);
-  else ell(headG, mDark, hw * 0.28, hh * 0.25, hw * 0.25, 0, -hh * 0.05, hl * 0.72, 'head', a, false);
-  [1, -1].forEach(s => ell(headG, mDark, hw * 0.15, hw * 0.15, hw * 0.15, s * hw * 0.42, hh * 0.15, hl * 0.42, 'head', a, false));
-  if (S.stripes) [1, -1].forEach(s => ell(headG, mDark, hw * 0.24, hh * 0.52, hl * 0.95, s * hw * 0.27, hh * 0.1, hl * 0.18, 'head', a, false));
-  if (S.longEars) [1, -1].forEach(s => { const e = ell(headG, mCol, 0.05, S.ears, 0.025, s * hw * 0.2, hh * 0.4 + S.ears * 0.42, -hl * 0.05, 'head', a); e.rotation.set(-0.35, 0, -s * 0.15); });
-  else [1, -1].forEach(s => { const e = part(headG, new THREE.ConeGeometry(S.ears * 0.45, S.ears, 5), mCol, s * hw * 0.38, hh * 0.45, 0, 'head', a); e.rotation.z = -s * 0.5; });
-  if (S.tusks) [1, -1].forEach(s => { const t = part(headG, new THREE.ConeGeometry(0.025, 0.14, 5), mWhite, s * hw * 0.3, -hh * 0.15, hl * 0.62, 'head', a, false); t.rotation.x = 0.4; });
+  if (!S.snout && !S.hop) ell(headG, S.stripes ? mWhite : mCol, hw * .63, hh * .58, hl * .60, 0, -hh * .09, hl * .56, 'head', a);
+  if (S.snout) cyl(headG, coat('#5a463c'), hw * 0.3, hw * 0.34, 0.08, 0, -hh * 0.08, hl * 0.74, Math.PI / 2, 0, 'head', a);
+  else ell(headG, mDark, hw * 0.28, hh * 0.25, hw * 0.25, 0, -hh * 0.05, (S.hop ? .72 : .85) * hl, 'head', a);
+  [1, -1].forEach(s => ell(headG, mDark, hw * 0.15, hw * 0.15, hw * 0.15, s * hw * 0.42, hh * 0.15, hl * 0.42, 'head', a));
+  if (S.stripes) [1, -1].forEach(s => ell(headG, mDark, hw * 0.24, hh * 0.52, hl * 0.95, s * hw * 0.27, hh * 0.1, hl * 0.18, 'head', a));
+  a.ears = [1, -1].map(side => {
+    const length = S.ears * (S.longEars ? 1 : 1.35);
+    const pivot = new THREE.Group();
+    pivot.position.set(side * hw * .32, hh * .35, -hl * .03); headG.add(pivot);
+    pivot.rotation.set(-.25, 0, -side * (S.longEars ? .18 : .58));
+    const width = length * (S.longEars ? .27 : .5);
+    ell(pivot, mCol, width, length, width * .44, 0, length * .39, 0, 'head', a);
+    ell(pivot, coat('#b28e78'), width * .62, length * .70, width * .19, 0, length * .41, width * .16, 'head', a);
+    return pivot;
+  });
+  if (S.tusks) [1, -1].forEach(s => { const t = part(headG, new THREE.ConeGeometry(0.025, 0.14, 5), mWhite, s * hw * 0.3, -hh * 0.15, hl * 0.62, 'head', a); t.rotation.x = 0.4; });
   if (S.antlers) {
-    const am = toon('#cdbb98'), big = S.antlers === 'big', len = big ? 0.8 : 0.22;
+    const am = coat('#cdbb98'), big = S.antlers === 'big', len = big ? 0.8 : 0.22;
     [1, -1].forEach(s => {
       const g = new THREE.Group(); g.position.set(s * hw * 0.25, hh * 0.4, 0); g.rotation.set(-0.35, 0, -s * (big ? 0.45 : 0.15)); headG.add(g);
       cyl(g, am, 0.02, big ? 0.035 : 0.022, len, 0, len / 2, 0, 0, 0, 'ignore', a);
@@ -511,33 +626,85 @@ function turnTo(a, desired, rate, dt) {
   a.yaw += clamp(d, -rate * dt, rate * dt);
 }
 
+function beginFall(a) {
+  a.dead = true; a.deadT = 0; a.fall = 0;
+  a.fallDir = Math.random() < .5 ? 1 : -1;
+  a.fallHeight = a.body.position.y;
+  a.fallPitch = a.body.rotation.x;
+  a.fallNeck = a.neck.rotation.x;
+  for (const leg of a.legs) {
+    leg.startHip = leg.piv.rotation.x;
+    leg.startKnee = leg.knee.rotation.x;
+  }
+  a.mark.visible = false;
+}
+
+function settleOnGround(a) {
+  const p = a.root.position;
+  const slopeX = H(p.x + .5, p.z) - H(p.x - .5, p.z);
+  const slopeZ = H(p.x, p.z + .5) - H(p.x, p.z - .5);
+  let lowest = Infinity;
+  a.root.updateMatrixWorld(true);
+  a.body.traverse(mesh => {
+    if (!mesh.isMesh || !mesh.material.visible) return;
+    const m = mesh.matrixWorld.elements, points = mesh.geometry.attributes.position;
+    const dx = m[1] - slopeX * m[0] - slopeZ * m[2];
+    const dy = m[5] - slopeX * m[4] - slopeZ * m[6];
+    const dz = m[9] - slopeX * m[8] - slopeZ * m[10];
+    const base = m[13] - p.y - slopeX * (m[12] - p.x) - slopeZ * (m[14] - p.z);
+    for (let i = 0; i < points.count; i++) {
+      lowest = Math.min(lowest, base + dx * points.getX(i) + dy * points.getY(i) + dz * points.getZ(i));
+    }
+  });
+  a.body.position.y += Math.max(0, -lowest);
+}
+
+function updateFall(a, dt) {
+  const p = a.root.position, S = a.S;
+  const duration = .56 + .48 * Math.sqrt(S.leg);
+  const u = Math.min(1, a.deadT / duration);
+  const drift = a.speed * duration * ((1 - a.fall) ** 3 - (1 - u) ** 3) / 3;
+  p.x += Math.sin(a.yaw) * drift; p.z += Math.cos(a.yaw) * drift;
+  pushOut(p, S.w * .5); p.y = H(p.x, p.z);
+  const fold = smooth(u, 0, .59), roll = smooth(u, .14, .88);
+  for (const leg of a.legs) {
+    leg.piv.rotation.x = THREE.MathUtils.lerp(leg.startHip, leg.front * .98, fold);
+    leg.knee.rotation.x = THREE.MathUtils.lerp(leg.startKnee, -leg.front * 1.28, fold);
+  }
+  a.neck.rotation.x = THREE.MathUtils.lerp(a.fallNeck, .50, smooth(u, .16, 1));
+  a.body.rotation.x = a.fallPitch * (1 - fold) + Math.sin(Math.PI * fold) * .16;
+  a.body.rotation.z = a.fallDir * (roll * 1.53 + .06 * Math.sin(Math.PI * smooth(u, .78, 1)));
+  a.body.position.y = a.fallHeight * (1 - smooth(u, 0, .84));
+  settleOnGround(a);
+  a.fall = u;
+}
+
 function animalUpdate(a, dt, t) {
   const S = a.S, p = a.root.position;
   const dx = p.x - player.x, dz = p.z - player.z, dist = Math.hypot(dx, dz);
   a.root.visible = dist < 210;
 
   if (a.dead) {
-    a.deadT += dt; a.fall = Math.min(1, a.fall + dt * 3);
-    a.root.rotation.z = a.fall * Math.PI / 2 * a.fallDir;
-    a.body.position.y = a.baseY;
-    p.y = H(p.x, p.z) + S.w * 0.4 * a.fall - Math.max(0, a.deadT - 8) * 0.6;
-    a.mark.visible = false;
+    a.deadT += dt;
+    if (a.fall < 1) updateFall(a, dt);
     if (a.deadT > 11) { scene.remove(a.root); animals.splice(animals.indexOf(a), 1); spawn(a.type, 30); }
     return;
   }
 
   // Méfiance
-  const noise = player.sprint ? 1.6 : (player.moving ? 1 : 0.65);
-  const sleepF = a.state === 'sleep' ? 0.45 : 1;
-  const R = S.alert * noise * sleepF, F = S.flee * noise * sleepF;
+  const noise = player.sprint ? 1.8 : (player.moving ? 1.22 : .64);
+  const facing = -(Math.sin(a.yaw) * dx + Math.cos(a.yaw) * dz) / Math.max(.01, dist);
+  const sight = a.state === 'sleep' ? 0 : .8 + .46 * Math.max(0, facing);
+  const senses = Math.max(sight, noise * (a.state === 'sleep' ? .68 : 1));
+  const R = S.alert * senses, F = S.flee * senses;
   if (a.state !== 'flee') {
     if (dist < F) startFlee(a);
     else if (dist < R) {
       if (a.state !== 'alert') a.state = 'alert';
-      a.aware += dt * (1 - dist / R) * noise * 0.8;
+      a.aware += dt * (.15 + 1 - dist / R) * senses * 1.3;
       if (a.aware >= 1) startFlee(a);
     } else {
-      a.aware = Math.max(0, a.aware - dt * 0.15);
+      a.aware = Math.max(0, a.aware - dt * .09);
       if (a.state === 'alert' && a.aware <= 0.05) nextState(a);
     }
   }
@@ -549,7 +716,12 @@ function animalUpdate(a, dt, t) {
     case 'alert': turnTo(a, Math.atan2(-dx, -dz), 2, dt); break;
     case 'flee':
       tSpeed = S.run; turnRate = 6;
-      turnTo(a, Math.atan2(dx, dz) + a.jit + Math.sin(t * 0.7 + a.seed) * 0.3, turnRate, dt);
+      {
+        let heading = Math.atan2(dx, dz) + a.jit + Math.sin(t * .7 + a.seed) * .22;
+        const ahead = angle => blocked(p.x + Math.sin(angle) * 1.4, p.z + Math.cos(angle) * 1.4, S.w * .6);
+        if (ahead(heading)) heading += ahead(heading + .9) ? -.95 : .95;
+        turnTo(a, heading, turnRate, dt);
+      }
       if (a.timer <= 0) { if (dist > S.alert * 1.3) { nextState(a); a.aware = 0.4; } else a.timer = 2; }
       break;
     case 'walk':
@@ -567,7 +739,7 @@ function animalUpdate(a, dt, t) {
   if (a.speed > 0.01) {
     p.x += Math.sin(a.yaw) * a.speed * dt;
     p.z += Math.cos(a.yaw) * a.speed * dt;
-    if (pushOut(p, Math.max(0.25, S.w * 0.6)) && a.state === 'flee') a.jit = rnd(-1.2, 1.2);
+    pushOut(p, Math.max(0.25, S.w * 0.6));
     if (Math.abs(p.x) > WORLD || Math.abs(p.z) > WORLD) {
       p.x = clamp(p.x, -WORLD, WORLD); p.z = clamp(p.z, -WORLD, WORLD);
       if (a.state === 'flee') a.jit = rnd(-2, 2); else nextState(a);
@@ -584,11 +756,17 @@ function animalUpdate(a, dt, t) {
   for (const lg of a.legs) {
     const walkRot = S.hop ? Math.sin(a.phase) * amp * lg.front : Math.sin(a.phase + lg.off) * amp;
     lg.piv.rotation.x = walkRot * (1 - a.lie) + (lg.front > 0 ? 1.4 : -1.4) * a.lie;
+    lg.knee.rotation.x = -lg.front * (Math.max(0, walkRot * lg.front) * .85 + a.lie * 1.45);
   }
   const hop = S.hop && a.speed > 0.3 ? Math.abs(Math.sin(a.phase)) * 0.18 : 0;
   a.body.position.y = a.baseY - a.lie * S.leg + hop + (a.state === 'sleep' ? Math.sin(t * 1.5 + a.seed) * 0.01 : 0);
   a.body.rotation.x = a.down * 0.08;
-  a.neck.rotation.x = a.down * S.graze + Math.sin(t * 8 + a.seed) * 0.05 * a.down + (a.state === 'alert' ? -0.2 : 0) + a.lie * 0.4;
+  const neckPitch = a.down * S.graze + Math.sin(t * 8 + a.seed) * .05 * a.down + (a.state === 'alert' ? -.32 : 0) + a.lie * .4;
+  a.neck.rotation.x += (neckPitch - a.neck.rotation.x) * Math.min(1, 8 * dt);
+  a.ears.forEach((ear, i) => {
+    const angle = a.state === 'alert' ? (i ? -.23 : .23) : Math.sin(t * 2 + i * 2 + a.seed) * .12;
+    ear.rotation.y += (angle - ear.rotation.y) * Math.min(1, dt * 9);
+  });
   a.neck.rotation.y = a.state === 'idle' ? Math.sin(t * 0.6 + a.seed) * 0.6 : 0;
   if (a.tail) a.tail.rotation.z = Math.sin(t * (a.state === 'flee' ? 10 : 2) + a.seed) * 0.25;
 
@@ -707,7 +885,7 @@ function shoot() {
   if (res && res.animal) {
     const a = res.animal, Z = ZONES[res.zone], pts = Math.round(Z.pts * a.S.mult);
     score += pts; kills++; updateHud();
-    a.dead = true; a.fallDir = Math.random() < 0.5 ? 1 : -1;
+    beginFall(a);
     puff(res.point, '#6a1010', 0.12);
     const gold = res.zone === 'head' || res.zone === 'heart';
     showMsg(`${a.S.name} — ${Z.label} · ${Math.round(res.dist)} m <span style="color:#fff">+${pts}</span>`, gold ? '#ffcf4a' : '#f1ead8');
