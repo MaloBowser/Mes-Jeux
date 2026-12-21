@@ -725,9 +725,9 @@ async function buildWorld(){
   environment.colorSpace=T.SRGBColorSpace;
   environment.mapping=T.EquirectangularReflectionMapping;
   environment.needsUpdate=true;
-  renderer = new T.WebGLRenderer({canvas:document.querySelector("#world"),antialias:true});
-  renderer.setPixelRatio(Math.min(1.35,devicePixelRatio));
-  renderer.shadowMap.enabled=true;
+  renderer = new T.WebGLRenderer({canvas:document.querySelector("#world"),antialias:!touchMode});
+  renderer.setPixelRatio(Math.min(touchMode?1:1.35,devicePixelRatio));
+  renderer.shadowMap.enabled=shadows;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   resize();
   makeSky();

@@ -2,6 +2,12 @@
 
 const $ = id=>document.getElementById(id);
 const icons = {
+  pause:"M8 5v14H6V5zm8 0v14h2V5z",
+  jump:"M12 18V3M5 10l7-7 7 7M4 21h16",
+  fist:"M6 21v-3l-3-5V9a2 2 0 0 1 4 0v2H6m1-2V5a2 2 0 0 1 4 0v4m0-4V4a2 2 0 0 1 4 0v5m0-3a2 2 0 0 1 4 0v3a2 2 0 0 1 3 2v3l-4 4v3H6M7 11h6v2l-4 2",
+  reverse:"M5 10l7 7 7-7M5 4l7 7 7-7",
+  gas:"M5 20l7-7 7 7M5 13l7-7 7 7",
+  brake:"M5 12a7 7 0 1 0 14 0 7 7 0 1 0-14 0M3 6q-4 6 0 12m18-12q4 6 0 12M12 9v3m0 3h.1",
   left:"M20 12H4m7-7-7 7 7 7",
   right:"m9 5 7 7-7 7",
   close:"m6 6 12 12M6 18 18 6",
@@ -20,6 +26,17 @@ document.querySelectorAll("i").forEach(i=>i.innerHTML=icon(i.dataset.icon));
 const panel=$("panel"), content=$("content");
 let saveKey="costa-vera-v1";
 const held=new Set();
+let touchMode=matchMedia("(pointer: coarse)").matches;
+document.body.classList.toggle("mobile",touchMode);
+window.addEventListener("pointerdown",e=>{
+  if(!touchMode && e.pointerType==="touch"){
+    touchMode=true;
+    document.body.classList.add("mobile");
+  }
+});
+const stick={id:null,x:0,y:0};
+const pedals=new Map();
+let cameraDrag=null;
 let game,player,vehicle,choice=0,home=0,route=null;
 let yaw=0,pitch=.29,speed=0,phase=0,vertical=0,collisionDelay=0,lookDelay=0;
 let strikeTime=0;
@@ -77,6 +94,7 @@ function fresh(){
 }
 function menu(title,html,wide=false){
   held.clear();
+  releaseTouches();
   silence();
   $("heading").textContent=title;
   content.innerHTML=html;
@@ -111,13 +129,19 @@ function selectCard(house=false){
   if(house) action("Retour aux personnages",()=>selectCard());
 }
 function controls(){
-  menu("Commandes",[
+  const rows=touchMode ? [
+    ["Marcher","Joystick gauche"],["Courir","Pousser à fond"],
+    ["Tourner la caméra","Glisser sur le décor"],["Braquer","Joystick gauche"],
+    ["Conduire","Maintenir une pédale"],["Carte et GPS","Toucher le radar"],
+    ["Missions","Toucher l’objectif"]
+  ] : [
     ["Se déplacer ou conduire","ZQSD / WASD / flèches"],
     ["Tourner la caméra","Glisser la souris"],
     ["Tourner la vue à pied","C / V"],
     ["Courir","Maj"],["Sauter ou freiner","Espace"],["Monter ou descendre","F"],
     ["Frapper à pied","R"],["Interagir à proximité","E"],["Carte et GPS","M"],["Missions","J"],["Pause","Échap"]
-  ].map(([label,key])=>`<div class="row">${label}<kbd>${key}</kbd></div>`).join("")+
+  ];
+  menu("Commandes",rows.map(([label,key])=>`<div class="row">${label}<kbd>${key}</kbd></div>`).join("")+
     "<p>La police intervient si tu frappes ou renverses un piéton. Reste hors de vue ou à plus de 55 m pendant 6 secondes pour la semer.</p>");
   action(game?"Retour en jeu":"Retour",dismiss);
 }
@@ -133,7 +157,7 @@ function settings(){
   };
   action("Terminé",dismiss,"",true);
 }
-let shadows=true;
+let shadows=!touchMode;
 function pause(){
   save();
   menu("Pause",`<p>${profiles[game.person].name} · Jour ${game.day} · ${places[game.home].name}</p>`);
@@ -142,6 +166,12 @@ function pause(){
   action("Missions",missions);
   action("Commandes",controls);
   action("Paramètres",settings);
+  if(touchMode && document.fullscreenEnabled){
+    action(document.fullscreenElement?"Quitter le plein écran":"Plein écran",()=>{
+      $("full").click();
+      dismiss();
+    });
+  }
   action("Retour à la maison",()=>{
     if(game.heat) return;
     const p=places[game.home];
@@ -190,6 +220,7 @@ function soundFrame(){
   siren.gain.value=game.heat ? .042*clamp(1-distance(patrolCar.position,pos())/65,0,1) : 0;
 }
 $("sound").onclick=()=>{audioStart();setVolume(volume?0:.4)};
+$("full").hidden=!document.fullscreenEnabled;
 $("full").onclick=async()=>{
   try{
     if(document.fullscreenElement) await document.exitFullscreen();
@@ -307,7 +338,7 @@ function interact(){
     progress();
     return;
   }
-  if(game.driving) return notify("Descends de voiture avec F");
+  if(game.driving) return notify(touchMode?"Descends de voiture pour entrer":"Descends de voiture avec F");
   const p=places[i];
   menu(p.name,`<p>${p.type} · ${game.cash} € disponibles</p>`);
   function buy(label,cost,apply){
@@ -420,7 +451,7 @@ function showMap(){
   if(route) action("Retirer le repère",()=>{route=null;dismiss()});
 }
 $("radar").onclick=$("mapKey").onclick=showMap;
-$("jobsKey").onclick=missions;
+$("task").onclick=$("jobsKey").onclick=missions;
 $("pauseKey").onclick=pause;
 
 function enterCar(){
@@ -441,6 +472,8 @@ function enterCar(){
     }
     if(game.driving) notify("Gare-toi dans un endroit plus dégagé");
   }
+  releaseTouches();
+  updateHud();
   save();
 }
 
@@ -459,17 +492,91 @@ window.addEventListener("keydown",e=>{
   if(code==="j") missions();
   if(code==="f") enterCar();
   if(code==="e") interact();
-  if(code==="r" && !game.driving && strikeTime<=0) strikeTime=.46;
-  if(code===" " && !game.driving && player.position.y<=.11) vertical=5;
+  if(code==="r") hit();
+  if(code===" ") jump();
 });
 window.addEventListener("keyup",e=>held.delete(e.key.toLowerCase()));
 window.addEventListener("blur",()=>{if(game && !panel.open) pause()});
 window.addEventListener("pagehide",save);
-$("world").onpointerdown=e=>$("world").setPointerCapture(e.pointerId);
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden && game && !panel.open) pause();
+});
+
+function hit(){
+  if(!game.driving && strikeTime<=0) strikeTime=.46;
+}
+function jump(){
+  if(!game.driving && player.position.y<=.11) vertical=5;
+}
+function moveStick(x,y){
+  const length=Math.hypot(x,y);
+  const scale=length<.16 ? 0 : 1/Math.max(1,length);
+  stick.x=x*scale;
+  stick.y=y*scale;
+  $("stick").firstElementChild.style.transform=`translate(${stick.x*74}%,${stick.y*74}%)`;
+}
+function releaseTouches(){
+  cameraDrag=null;
+  stick.id=null;
+  moveStick(0,0);
+  for(const button of pedals.values()) button.classList.remove("pressed");
+  pedals.clear();
+}
+window.addEventListener("resize",releaseTouches);
+$("stick").onpointerdown=e=>{
+  if(stick.id!==null) return;
+  stick.id=e.pointerId;
+  e.currentTarget.setPointerCapture(e.pointerId);
+  trackStick(e);
+};
+function trackStick(e){
+  if(e.pointerId!==stick.id) return;
+  const rect=e.currentTarget.getBoundingClientRect();
+  moveStick((e.clientX-rect.left)*2/rect.width-1,(e.clientY-rect.top)*2/rect.height-1);
+}
+$("stick").onpointermove=trackStick;
+$("pedals").onpointerdown=e=>{
+  const button=e.target.closest("button");
+  if(!button) return;
+  button.setPointerCapture(e.pointerId);
+  pedals.set(e.pointerId,button);
+  button.classList.add("pressed");
+};
+function pressing(id){
+  for(const button of pedals.values()) if(button.id===id) return true;
+  return false;
+}
+function releasePointer(e){
+  const id=e.pointerId;
+  if(id===stick.id){
+    stick.id=null;
+    moveStick(0,0);
+  }
+  if(id===cameraDrag?.id) cameraDrag=null;
+  const button=pedals.get(id);
+  if(button){
+    pedals.delete(id);
+    if(!pressing(button.id)) button.classList.remove("pressed");
+  }
+}
+for(const name of ["pointerup","pointercancel","lostpointercapture"]){
+  window.addEventListener(name,releasePointer);
+}
+$("hit").onpointerdown=hit;
+$("jump").onpointerdown=jump;
+$("ride").onclick=enterCar;
+$("use").onclick=interact;
+$("world").onpointerdown=e=>{
+  if(cameraDrag) return;
+  $("world").setPointerCapture(e.pointerId);
+  cameraDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+};
 $("world").onpointermove=e=>{
-  if(!e.buttons || panel.open) return;
-  yaw-=e.movementX*sensitivity;
-  pitch=clamp(pitch+e.movementY*sensitivity*.7,.04,.95);
+  if(cameraDrag?.id!==e.pointerId || panel.open) return;
+  yaw-=(e.clientX-cameraDrag.x)*sensitivity;
+  pitch=clamp(pitch+(e.clientY-cameraDrag.y)*sensitivity*.7,.04,.95);
+  cameraDrag.x=e.clientX;
+  cameraDrag.y=e.clientY;
   lookDelay=1.5;
 };
 
@@ -628,8 +735,9 @@ function police(dt,t){
 function drive(dt,forward,turn){
   const v=game.car;
   const acceleration=game.boost?12:9;
-  if(forward && !down(" ")) speed+=forward*dt*(speed*forward<0?19:acceleration);
-  else speed=Math.sign(speed)*Math.max(0,Math.abs(speed)-dt*(down(" ")?26:3.6));
+  const braking=down(" ") || pressing("brake");
+  if(forward && !braking) speed+=forward*dt*(speed*forward<0?19:acceleration);
+  else speed=Math.sign(speed)*Math.max(0,Math.abs(speed)-dt*(braking?26:3.6));
   speed=clamp(speed,-9,game.boost?39:31);
   v.angle-=turn*dt*1.85*clamp(speed/4,-1,1)/(1+Math.abs(speed)*.025);
   const x=v.x-Math.sin(v.angle)*speed*dt,z=v.z-Math.cos(v.angle)*speed*dt;
@@ -648,7 +756,7 @@ function drive(dt,forward,turn){
 }
 function walk(dt,forward,turn){
   yaw+=dt*2.35*(down("c")-down("v"));
-  const running=down("shift") && game.energy>2 && game.food>2;
+  const running=(down("shift") || Math.hypot(stick.x,stick.y)>.82) && game.energy>2 && game.food>2;
   const pace=running?7.5:3.6;
   const amount=Math.hypot(turn,forward);
   if(amount){
@@ -676,8 +784,9 @@ function step(dt,t){
   collisionDelay-=dt; lookDelay-=dt;
   advanceTime(dt*1.45);
   animateCity(dt,pos());
-  const forward=down("z","w","arrowup")-down("s","arrowdown");
-  const turn=down("d","arrowright")-down("q","a","arrowleft");
+  const forward=(down("z","w","arrowup")-down("s","arrowdown")) ||
+    (game.driving ? pressing("gas")-pressing("reverse") : -stick.y);
+  const turn=(down("d","arrowright")-down("q","a","arrowleft")) || stick.x;
   if(game.driving) drive(dt,forward,turn); else walk(dt,forward,turn);
   police(dt,t);
   if(route && distance(pos(),route)<(game.driving?8:4)) route=null;
@@ -691,20 +800,29 @@ function updateHud(){
   $("wanted").textContent=game.heat?"Police "+"★".repeat(game.heat)+(caught?" · Arrestation "+Math.ceil(3-caught)+" s":game.escape?" · Hors de vue "+Math.ceil(6-game.escape)+" s":" · Sème la patrouille"):"";
   $("speed").textContent=game.driving?Math.round(Math.abs(speed)*3.6)+" km/h":"";
   const dest=destination(),m=game.mission;
-  let task="J · Choisir une mission";
+  let task=touchMode?"Missions":"J · Choisir une mission";
   if(dest){
     task=dest.name+" · "+Math.round(distance(pos(),dest))+" m";
     if(!route && m) task=jobs[m.id].steps[m.step][1]+"<small>"+task+"</small>";
   }
-  $("task").innerHTML=task;
+  if($("task").innerHTML!==task) $("task").innerHTML=task;
   const i=nearby();
+  drawMap($("mini"),false);
+  if(touchMode){
+    $("foot").hidden=game.driving;
+    $("pedals").hidden=!game.driving;
+    $("ride").hidden=game.driving ? Math.abs(speed)>=2 : distance(game,game.car)>=4.4;
+    $("ride").textContent=game.driving?"Descendre":"Conduire";
+    $("use").hidden=i<0 || (game.driving && (i!==target() || Math.abs(speed)>=2));
+    if(i>=0) $("use").textContent=places[i].name;
+    return;
+  }
   const hints=[];
   if(!game.driving && walkers.some(a=>!a.down && distance(a.mesh.position,game)<1.65)) hints.push("<kbd>R</kbd> Frapper");
   if(i>=0) hints.push("<kbd>E</kbd> "+places[i].name);
   if(!game.driving && distance(game,game.car)<4.4) hints.push("<kbd>F</kbd> Conduire");
   if(game.driving && Math.abs(speed)<2) hints.push("<kbd>F</kbd> Descendre");
   $("prompt").innerHTML=hints.join("　");
-  drawMap($("mini"),false);
 }
 function frame(now){
   requestAnimationFrame(frame);

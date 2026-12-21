@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Costa Vera · Les jeux de Malo</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -28,15 +28,31 @@
       <div class="bars"><span>Satiété</span><meter id="food" max="100"></meter>Énergie<meter id="energy" max="100"></meter></div>
       <div id="wanted"></div>
     </div>
-    <div id="task"></div>
-    <button id="radar" title="Ouvrir la carte"><canvas id="mini" width="360" height="360"></canvas></button>
+    <button id="task" aria-label="Missions"></button>
+    <button id="radar" title="Ouvrir la carte" aria-label="Ouvrir la carte"><canvas id="mini" width="360" height="360"></canvas></button>
     <div id="speed"></div>
     <div id="prompt"></div>
     <nav>
       <button id="mapKey"><kbd>M</kbd> Carte</button>
       <button id="jobsKey"><kbd>J</kbd> Missions</button>
-      <button id="pauseKey"><kbd>Échap</kbd> Pause</button>
+      <button id="pauseKey" aria-label="Pause"><i data-icon="pause"></i><span><kbd>Échap</kbd> Pause</span></button>
     </nav>
+    <div id="touch">
+      <button id="stick" aria-label="Joystick"><span></span></button>
+      <div id="actions">
+        <button id="use"></button>
+        <button id="ride"></button>
+      </div>
+      <div id="foot">
+        <button id="hit"><i data-icon="fist"></i>Frapper</button>
+        <button id="jump"><i data-icon="jump"></i>Sauter</button>
+      </div>
+      <div id="pedals" hidden>
+        <button id="reverse"><i data-icon="reverse"></i>Reculer</button>
+        <button id="brake"><i data-icon="brake"></i>Freiner</button>
+        <button id="gas"><i data-icon="gas"></i>Accélérer</button>
+      </div>
+    </div>
   </section>
   <dialog id="panel" aria-labelledby="heading">
     <div class="row"><h2 id="heading"></h2><button id="close" aria-label="Fermer"><i data-icon="close"></i></button></div>
