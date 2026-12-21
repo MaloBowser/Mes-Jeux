@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Costa Vera · Les jeux de Malo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="world" hidden></canvas>
+  <main id="title">
+    <a class="back" href="../../index.html"><i data-icon="left"></i> Mes jeux</a>
+    <div class="menu">
+      <h1>COSTA <span>VERA</span></h1>
+      <button class="primary" id="start"><i data-icon="play"></i><span>Jouer</span><i data-icon="right"></i></button>
+      <button id="restart" hidden><i data-icon="plus"></i>Nouvelle partie</button>
+      <button class="controls"><i data-icon="keys"></i>Commandes</button>
+      <button class="settings"><i data-icon="gear"></i>Paramètres</button>
+    </div>
+  </main>
+  <header>
+    <button id="sound" title="Son" aria-label="Son"><i data-icon="sound"></i></button>
+    <button id="full" title="Plein écran" aria-label="Plein écran"><i data-icon="full"></i></button>
+  </header>
+  <section id="hud" hidden>
+    <div id="status">
+      <b id="name"></b> <span id="time"></span> <strong id="money"></strong>
+      <div class="bars"><span>Satiété</span><meter id="food" max="100"></meter>Énergie<meter id="energy" max="100"></meter></div>
+      <div id="wanted"></div>
+    </div>
+    <div id="task"></div>
+    <button id="radar" title="Ouvrir la carte"><canvas id="mini" width="360" height="360"></canvas></button>
+    <div id="speed"></div>
+    <div id="prompt"></div>
+    <nav>
+      <button id="mapKey"><kbd>M</kbd> Carte</button>
+      <button id="jobsKey"><kbd>J</kbd> Missions</button>
+      <button id="pauseKey"><kbd>Échap</kbd> Pause</button>
+    </nav>
+  </section>
+  <dialog id="panel" aria-labelledby="heading">
+    <div class="row"><h2 id="heading"></h2><button id="close" aria-label="Fermer"><i data-icon="close"></i></button></div>
+    <div id="content"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="../vendor/three.min.js"></script>
+  <script src="facades.js"></script>
+  <script src="ville.js"></script>
+  <script src="jeu.js"></script>
+</body>
+</html>
