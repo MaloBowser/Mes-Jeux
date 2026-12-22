@@ -41,6 +41,7 @@ function streetServices(root){
   for(const temple of places.filter(p=>p.type==="Temple")){
     perimeter(temple.x,temple.z-7,11,11);
     const g=group(root,temple.x,0,temple.z-7);
+    g.userData.door=doors.find(d=>places[d.index]===temple);
     for(const dx of [-6,-4,4,6]){
       part(g,tire,"#f2dfc4",dx,2,7.86,.34,4,.34);
     }
@@ -120,6 +121,7 @@ function addGuard(x,z,ride=-1){
 function initLife(){
   game.baskets ??=0;
   game.drinks ??=0;
+  game.meals ??=0;
   game.pantry ??=0;
   game.wrappers ??=0;
   game.looted ??={};
@@ -224,15 +226,24 @@ function queueStep(dt){
     stride(npc,progress*12,leave>0 ? .52 : 0);
   });
 }
-function raid(){
-  const d=room.door,id=game.inside.id;
-  const amount=isShop(d)?320:160;
-  game.raids[id]=game.day;
-  game.cash+=amount;
-  if(isShop(d)) game.baskets++;
+function theftOption(d){
+  const empty=game.raids[game.inside.id]===game.day;
+  action("Voler un article",()=>shopMenu(d,true),empty?"Déjà volé aujourd’hui":"Choisir un objet · Alerte la police").disabled=empty;
+}
+function raid(label,take){
+  if(!room || game.raids[game.inside.id]===game.day) return;
+  const shop=isShop(room.door);
+  game.raids[game.inside.id]=game.day;
+  if(take) take();
+  else {
+    const amount=shop?320:160;
+    game.cash+=amount;
+    if(shop) game.baskets++;
+    label="+"+amount+" €"+(shop?" et un panier":"");
+  }
   dismiss();
   exitRoom();
-  alarm("Cambriolage · +"+amount+" €"+(isShop(d)?" et un panier":""));
+  alarm("Vol · "+label);
   save();
 }
 

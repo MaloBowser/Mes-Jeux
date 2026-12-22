@@ -1,6 +1,7 @@
 "use strict";
 
 const runwayX=340;
+const planeImpactLimit=5;
 const bridgeStart=edge-8;
 const airport=(x,z,r=0)=>Math.abs(x)<364-r && z>-264+r && z<-24-r;
 function onLand(x,z,r=0){
@@ -148,14 +149,22 @@ function initVehicles(){
     }
     game.parking[i+1] ??={x:r.x,z:r.z,angle:r.angle,y:0};
     r.pos=game.parking[i+1];
+    if(r.model===plane && !game.planeDamageVersion){
+      if(r.pos.wreck || r.pos.destroyed) r.pos.y=0;
+      delete r.pos.wreck;
+      delete r.pos.destroyed;
+      r.pos.buildingsDestroyed=0;
+    }
+    if(r.model===plane) r.pos.buildingsDestroyed ??=0;
   });
+  game.planeDamageVersion=1;
   game.depots=true;
 }
 function nearestRide(){
   if(room) return -1;
   let closest=-1,range=Infinity;
   rides.forEach((r,i)=>{
-    if(r.pos.stored || r.crushed || fenceCrossing(game,r.pos.x,r.pos.z)) return;
+    if(r.pos.stored || r.pos.destroyed || r.crushed || fenceCrossing(game,r.pos.x,r.pos.z)) return;
     const d=distance(game,r.pos);
     if(d<range && d<(r.model===boat?12:r.model===plane?8:r.radius+3)){
       closest=i;
@@ -173,11 +182,14 @@ function renderVehicles(t){
     r.mesh.position.set(p.x,y,p.z);
     r.mesh.rotation.y=p.angle;
     if(r.model===plane && !r.crushed){
-      r.mesh.scale.set(1,p.wreck ? .44:1,p.wreck ? .57:1);
-      if(p.wreck) r.mesh.rotation.z=1.1;
-      else if(!p.y) r.mesh.rotation.set(0,p.angle,0);
+      const damaged=p.wreck || p.destroyed;
+      if(damaged){
+        r.mesh.scale.set(.76,.44,.61);
+        r.mesh.rotation.set(-.1,p.angle,.25);
+      } else r.mesh.scale.set(1,1,1);
+      if(!damaged && !p.y) r.mesh.rotation.set(0,p.angle,0);
     }
-    if(afloat) r.mesh.rotation.z=Math.sin(t*1.7)*.037;
+    if(afloat && !p.destroyed && !p.wreck) r.mesh.rotation.z=Math.sin(t*1.7)*.037;
     r.mesh.visible=distance(p,pos())<190;
   }
   vehicle.userData.headlights.intensity=game.driving && !game.ride?115*(1-sky.uniforms.day.value):0;
@@ -185,6 +197,7 @@ function renderVehicles(t){
 function switchVehicle(id=nearestRide()){
   if(room) return;
   if(!game.driving){
+    if(id>=0 && rides[id].pos.destroyed) return notify("Épave · Réparation depuis le garage de la maison");
     if(id<0 || rides[id].pos.stored) return notify("Approche-toi d’un véhicule indiqué sur la carte");
     viewMode=0;
     game.ride=id;
@@ -238,6 +251,8 @@ function storeRide(id){
     viewMode=vertical=speed=0;
     releaseTouches();
   }
+  if(v.destroyed) v.buildingsDestroyed=0;
+  delete v.destroyed;
   v.stored=true;
   r.mesh.visible=false;
   if(route===v) route=null;
@@ -280,7 +295,7 @@ function homeGarage(){
       if(!hasKeys(id)) return;
       const v=r.pos;
       const location=r.model===boat?"Quai":r.model===plane?"Aéroport":"Devant la maison";
-      const label=v.stored?"Sortir":distance(v,garagePoint())<15?"Ranger":"Rapatrier";
+      const label=v.destroyed?"Réparer et ranger":v.stored?"Sortir":distance(v,garagePoint())<15?"Ranger":"Rapatrier";
       const note=r.crushed?"Réparation en cours":(v.stored?location:Math.round(distance(v,garagePoint()))+" m")+" · Carburant "+Math.ceil(v.fuel)+" %";
       action(label+" · "+r.name,()=>v.stored?retrieveRide(id):storeRide(id),note).disabled=!!game.heat || !!r.crushed;
     });
@@ -323,17 +338,52 @@ function approach(v,dt){
   centerCamera(v.angle,dt);
 }
 
-function crashPlane(v){
-  v.wreck=2.2;
-  speed=viewMode=lookDelay=0;
-  yaw=v.angle+.7;
-  pitch=.29;
+function planeHealth(v){
+  return (planeImpactLimit-v.buildingsDestroyed)*100/planeImpactLimit;
+}
+function stopPlane(v){
+  speed=0;
+  held.clear();
+  releaseTouches();
   impact({x:v.x,y:v.y||0,z:v.z},"#ffbc4c");
-  notify("Avion détruit · Retour à l’aéroport");
+  if(v.buildingsDestroyed>=planeImpactLimit){
+    v.wreck=2.2;
+    viewMode=lookDelay=0;
+    yaw=v.angle+.7;
+    pitch=.29;
+    notify("Avion détruit");
+  } else {
+    if(v.y>0) v.fallSpeed=3;
+    notify("Choc · Avion à "+planeHealth(v)+" %");
+  }
   save();
 }
-function recoverPlane(r,dt){
+function dropPlane(r,dt){
   const v=r.pos;
+  v.fallSpeed+=32*dt;
+  v.y-=v.fallSpeed*dt;
+  r.mesh.rotation.x=-.22;
+  if(v.y>roadHeight(v.x,v.z)) return;
+  v.y=0;
+  delete v.fallSpeed;
+  save();
+}
+function crashExit(v){
+  let fallback;
+  for(let gap=5;gap<=20;gap+=1.5){
+    for(let i=0;i<16;i++){
+      const angle=v.angle+i*pi/8;
+      const x=wrap(v.x+Math.sin(angle)*gap),z=wrap(v.z+Math.cos(angle)*gap);
+      if(obstacleAt(x,z,.45) || rides.some(r=>!r.pos.stored && distance({x,z},r.pos)<r.radius+.6)) continue;
+      const point={x,z,angle};
+      if(onLand(x,z,.4) && !fenceCrossing(v,x,z)) return point;
+      fallback ??=point;
+    }
+    if(fallback && gap>=8) return fallback;
+  }
+  return fallback || {x:v.x,z:v.z,angle:v.angle};
+}
+function finishCrash(v,dt){
   v.wreck-=dt;
   v.y=Math.max(0,v.y-30*dt);
   if(v.wreck>0){
@@ -343,12 +393,16 @@ function recoverPlane(r,dt){
     return;
   }
   delete v.wreck;
-  Object.assign(v,{x:r.x,z:r.z,angle:0,y:0});
-  Object.assign(game,{x:r.x,z:r.z+9,angle:0,driving:false});
-  player.position.set(game.x,.1,game.z);
-  player.rotation.y=vertical=yaw=speed=0;
+  v.destroyed=true;
+  v.y=0;
+  Object.assign(game,crashExit(v),{driving:false});
+  player.position.set(game.x,footHeight(game),game.z);
+  player.rotation.y=yaw=game.angle;
+  vertical=speed=caught=viewMode=lookDelay=0;
+  pitch=.27;
+  held.clear();
   releaseTouches();save();
-  notify("Avion remplacé"+(game.mission?" · Mission conservée":""));
+  notify("Épave sur place · Réparation possible au garage");
 }
 function flightHeight(r,dt,forward,turn,braking){
   const v=r.pos;
@@ -370,9 +424,12 @@ function flightHeight(r,dt,forward,turn,braking){
 function aircraftCollision(v,x,z){
   const h=(v.y||roadHeight(x,z))+.3;
   const sin=Math.sin(v.angle),cos=Math.cos(v.angle);
-  if(blocked(x,z,1.3,h) || blocked(x-4.8*sin,z-4.8*cos,1,h)) return true;
+  const nose=speed<0?-4.8:4.8;
+  const body=obstacleAt(x,z,1.3,h) || obstacleAt(x-nose*sin,z-nose*cos,1,h);
+  if(body) return body;
   for(const offset of [-6,-3,3,6]){
-    if(blocked(x+offset*cos,z-offset*sin,1.25,h+1)) return true;
+    const wing=obstacleAt(x+offset*cos,z-offset*sin,1.25,h+1);
+    if(wing) return wing;
   }
   return false;
 }
@@ -380,7 +437,8 @@ function aircraftCollision(v,x,z){
 function drive(dt,forward,turn){
   const r=currentVehicle(),v=r.pos;
   const flying=r.model===plane, sailing=r.model===boat;
-  if(v.wreck) return recoverPlane(r,dt);
+  if(v.wreck) return finishCrash(v,dt);
+  if(v.fallSpeed) return dropPlane(r,dt);
   if(v.landing) return approach(v,dt);
   if(v.fuel<=0){
     if(flying && v.y>0) return landPlane();
@@ -397,8 +455,17 @@ function drive(dt,forward,turn){
   v.angle-=turn*dt*steering*clamp(speed/4,-1,1);
   const x=wrap(v.x-Math.sin(v.angle)*speed*dt), z=wrap(v.z-Math.cos(v.angle)*speed*dt);
   const air=flying && v.y>0;
-  let crash=flying?aircraftCollision(v,x,z):blocked(x,z,r.radius);
-  if(flying && crash && (air || Math.abs(speed)>7)) return crashPlane(v);
+  const obstacle=flying?aircraftCollision(v,x,z):obstacleAt(x,z,r.radius);
+  if(!sailing && obstacle?.door && !obstacle.door.ruin && Math.abs(speed)>=12){
+    collapseBuilding(obstacle.door);
+    if(flying){
+      v.buildingsDestroyed++;
+      return stopPlane(v);
+    }
+    save();
+  }
+  let crash=!!obstacle || (!flying && !onLand(x,z,r.radius));
+  if(flying && obstacle?.door?.ruin) crash=false;
   if(sailing) crash=Math.max(Math.abs(x),Math.abs(z))<edge+3 || airport(x,z,-3) ||
     (onLand(x,z) && roadHeight(x,z)<4);
   if(!air && !sailing){
@@ -408,10 +475,8 @@ function drive(dt,forward,turn){
     const nose=1.35*Math.sign(speed);
     tankImpact({x:x-nose*Math.sin(v.angle),z:z-nose*Math.cos(v.angle)},1.8);
   }
-  if((v.y||0)<2.5 && fenceCrossing(v,x,z)){
-    if(flying && (air || Math.abs(speed)>7)) return crashPlane(v);
-    crash=true;
-  }
+  if((v.y||0)<2.5 && fenceCrossing(v,x,z)) crash=true;
+  if(air && crash) return stopPlane(v);
   if(crash) speed*=-.22;
   else {
     v.x=x;v.z=z;

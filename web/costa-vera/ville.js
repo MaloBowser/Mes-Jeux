@@ -116,9 +116,11 @@ function surface(base,repeat,tiles=false) {
 function solid(x,z,w,d,height) {
   obstacles.push({x,z,halfX:w/2,halfZ:d/2,height});
 }
+function obstacleAt(x,z,radius,y=0){
+  return obstacles.find(b=>y<b.height && Math.abs(x-b.x)<b.halfX+radius && Math.abs(z-b.z)<b.halfZ+radius);
+}
 function blocked(x,z,radius,y=0) {
-  return (y===0 && !onLand(x,z,radius)) ||
-    obstacles.some(b=>y<b.height && Math.abs(x-b.x)<b.halfX+radius && Math.abs(z-b.z)<b.halfZ+radius);
+  return (y===0 && !onLand(x,z,radius)) || !!obstacleAt(x,z,radius,y);
 }
 
 // Group repeating scenery by mesh and material to limit draw calls.
@@ -139,7 +141,12 @@ function batch(root) {
   for(const meshes of buckets.values()){
     const first = meshes[0];
     const instances = new T.InstancedMesh(first.geometry,first.material,meshes.length);
-    meshes.forEach((m,i)=>instances.setMatrixAt(i,m.matrixWorld));
+    meshes.forEach((m,i)=>{
+      instances.setMatrixAt(i,m.matrixWorld);
+      let parent=m.parent;
+      while(parent && !parent.userData.door) parent=parent.parent;
+      if(parent) parent.userData.door.parts.push({instances,i,matrix:m.matrixWorld});
+    });
     instances.castShadow = first.castShadow;
     instances.receiveShadow = true;
     scene.add(instances);
@@ -233,6 +240,11 @@ function building(root,x,z,place,facades,shops) {
   const height = 4.5+floors*3.4;
   solid(x,z,15.4,14.4,height);
   const storefront=addDoor(g,x,z,place,random,color);
+  const door=doors.at(-1);
+  door.parts=[];
+  door.wall=obstacles.at(-1);
+  door.height=height;
+  door.wall.door=g.userData.door=door;
   box(g,shops[storefront],0,1.67,0,15.05,3.31,14.06);
   box(g,color,0,3.74,0,15,.9,14);
   box(g,"#f7f0dd",0,4.22,0,15.7,.32,14.7);
@@ -245,6 +257,7 @@ function building(root,x,z,place,facades,shops) {
       box(g,"#d1c6b7",side*5,.39,7.65,4.2,.6,.83);
       box(g,"#487a3f",side*5,.93,7.65,4,.63,.79);
       solid(x+side*5,z+Math.cos(g.rotation.y)*7.65,4.2,.83,1.3);
+      obstacles.at(-1).door=door;
     }
   }
   if(place) sign(g,place);

@@ -279,6 +279,64 @@ function roomBlocked(x,z){
     room.walls.some(b=>Math.abs(x-b.x)<b.w/2+.33 && Math.abs(z-b.z)<b.d/2+.33);
 }
 
+const ruins=[];
+const rebuildMinutes=21*24*60;
+function repairTime(ruin){
+  const remaining=Math.ceil(ruin.until-clockMinutes());
+  const days=Math.floor(remaining/1440);
+  const hours=Math.floor(remaining%1440/60);
+  return [days && days+" j",hours && hours+" h",remaining%60 && remaining%60+" min"].filter(Boolean).join(" ");
+}
+function setBuildingHeight(door,fraction){
+  const scale=new T.Matrix4().makeScale(1,fraction,1);
+  const transform=new T.Matrix4();
+  for(const {instances,i,matrix} of door.parts){
+    instances.setMatrixAt(i,transform.multiplyMatrices(scale,matrix));
+    instances.instanceMatrix.needsUpdate=true;
+    if(fraction===1) instances.boundingSphere=null;
+  }
+}
+function collapseBuilding(door,until){
+  const wall=door.wall;
+  const debris=group(scene,wall.x,.1,wall.z);
+  box(debris,"#74675b",0,.14,0,15,.28,14);
+  for(let i=0;i<42;i++){
+    const block=box(debris,["#988f85","#d4bd9f","#725b4f","#67676b"][i%4],
+      (i%7-3)*2.05,.42+Math.random()*.61,(Math.floor(i/7)-2.5)*2.16,
+      1.5+Math.random()*1.8,.4+Math.random()*.8,1+Math.random()*1.6);
+    block.rotation.set(Math.random()-.5,i*1.72,Math.random()-.5);
+  }
+  for(const s of [-1,1]){
+    box(debris,"#473f3d",4*s,1.35,2*s,.24,5.6,.24).rotation.z=s*.91;
+    box(debris,"#ac9882",-4*s,1.2,4.7*s,4.2,2,.4).rotation.z=-s*.48;
+  }
+  wall.height=1.5;
+  const ruin={door,debris,age:until?1:0,until:until ?? clockMinutes()+rebuildMinutes};
+  door.ruin=ruin;
+  ruins.push(ruin);
+  if(until) setBuildingHeight(door,0);
+  else {
+    const fire=fires.find(f=>doors[f.id]===door);
+    if(fire) fire.remaining=0;
+    notify(door.name+" · Reconstruction dans 21 jours en jeu");
+  }
+}
+function updateRuins(dt){
+  for(let i=ruins.length-1;i>=0;i--){
+    const r=ruins[i];
+    if(clockMinutes()>=r.until){
+      setBuildingHeight(r.door,1);
+      r.door.wall.height=r.door.height;
+      delete r.door.ruin;
+      scene.remove(r.debris);
+      ruins.splice(i,1);
+    } else if(r.age<1){
+      r.age=Math.min(1,r.age+dt*1.35);
+      setBuildingHeight(r.door,1-r.age*r.age);
+    }
+  }
+}
+
 const litter=[],fires=[];
 function dropTrash(p){
   const model=p.item==="drinks"?juicePack:p.item==="baskets" || p.item==="pantry"?groceries:null;
@@ -346,6 +404,10 @@ function cityActions(){
   }
   if(home) action("Garage de la maison",homeGarage,game.heat?"Indisponible pendant une poursuite":"Ranger ou sortir un véhicule").disabled=!!game.heat;
   else if(!remote) action("Garage de la maison",()=>{route=garagePoint();dismiss()},"Afficher sur le GPS");
+  if(game.meals) action("Manger un plat · "+game.meals,()=>{
+    game.meals--;game.wrappers++;game.food=100;
+    dismiss();save();notify("Repas terminé · Un emballage à jeter");
+  });
   if(game.drinks) action("Boire du jus · "+game.drinks+" pack(s)",()=>{
     game.drinks--;game.wrappers++;
     game.energy=Math.min(100,game.energy+15);
@@ -357,9 +419,10 @@ function cityActions(){
     if(d.index===game.home){
       throwItem("par la fenêtre",{x:d.x+2,z:d.z+d.side*1.6});
     }
+    if(isShop(d)) theftOption(d);
     if(isShop(d) || d.type==="Résidence" && d.index!==game.home){
       const empty=game.raids[game.inside.id]===game.day;
-      action(isShop(d)?"Voler la caisse et un panier":"Cambrioler",raid,empty?"Déjà vidé aujourd’hui":"Déclenche une poursuite").disabled=empty;
+      action(isShop(d)?"Voler la caisse et un panier":"Cambrioler",()=>raid(),empty?"Déjà vidé aujourd’hui":"Déclenche une poursuite").disabled=empty;
     }
   }
   else if(!game.driving){
@@ -382,7 +445,7 @@ function cityActions(){
         notify("Accès autorisé pour la journée · Avance en sautant");
       },"Temples et aéroports · Jusqu’à minuit").disabled=game.cash<45 || !!game.heat;
     }
-    if(door){
+    if(door && !door.ruin){
       const id=doors.indexOf(door);
       const active=fires.find(f=>f.id===id);
       if(active) action("Éteindre le feu",()=>{active.remaining=0;dismiss()});
