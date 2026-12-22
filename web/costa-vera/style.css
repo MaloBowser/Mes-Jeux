@@ -198,3 +198,56 @@ nav button{font-size:14px;padding:8px 10px;gap:6px}
   .mobile .bars{font-size:10px}
   .mobile #content{font-size:13px}
 }
+
+.mobile #more{
+  position:fixed;left:var(--left);bottom:calc(var(--bottom) + var(--pad) + 10px);
+  padding:0 12px;min-height:44px;background:var(--glass);border-radius:24px;
+}
+.mobile #more kbd{display:none}
+.mobile #actions{flex-wrap:wrap;width:max-content}
+.mobile #actions button{max-width:42vw}
+.mobile #speed{font-size:clamp(14px,4vmin,19px);white-space:nowrap}
+@media(orientation:portrait){
+  .mobile #more{bottom:calc(var(--bottom) + var(--pad) + 6px)}
+  .mobile #actions{bottom:calc(var(--bottom) + var(--pad) + 58px)}
+  .mobile #speed{bottom:calc(var(--bottom) + var(--pad) + 108px)}
+}
+#cab{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#preview{display:block;width:100%;max-height:30dvh;object-fit:contain;background:#223649;border-radius:12px}
+#hud #tools{display:flex;gap:6px;right:3vw;bottom:calc(4vh + 140px);padding:0;background:none}
+#tools button{background:var(--glass);padding:10px 14px;border:1px solid #ffffff50}
+#fireKey{color:#ffba76}
+#speed small{display:block;font:600 14px "Segoe UI",sans-serif;text-align:right}
+.mobile #speed small{display:inline;padding-left:9px;font-size:12px}
+.mobile #hud #tools{right:var(--right);bottom:calc(var(--bottom) + var(--action)*2 + 22px)}
+.mobile #tools button{font-size:14px;min-height:44px;border-radius:24px}
+.mobile #tools kbd{display:none}
+@media(orientation:portrait){
+  .mobile #hud #tools{bottom:calc(var(--bottom) + var(--pad) + 6px)}
+}
+#hud.trial :is(#radar,#mapKey,#jobsKey,#more,#pedals,#speed){display:none}
+#hud.trial #task{pointer-events:none}
+#atlasBar{display:flex;align-items:center;gap:14px;color:#b9d1da;font-size:13px;margin:12px 0}
+#content #atlasBar button{background:#167469;padding:10px 16px;font-size:14px;border:1px solid #7edacb77;white-space:nowrap;min-height:42px}
+#plan{align-items:start}
+#plan canvas{box-shadow:0 0 0 1px #bdefff46}
+#plan #places button{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:11px;text-align:left;background:#8fc2eb10;border-radius:10px;min-height:57px}
+#places button b{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;font:800 14px "Segoe UI";color:#102334}
+#places button em{font:600 13px "Segoe UI";color:#b4d2df}
+#places button small{display:block;color:#9eb8c9;font-weight:400;font-size:12px;margin-top:3px}
+#plan #places button:hover{background:#93d0dd2b}
+#places{scrollbar-color:#427483 transparent;scrollbar-width:thin}
+@media(max-width:500px){
+  #atlasBar{font-size:11px;gap:9px}
+  #content #atlasBar button{padding:9px}
+}
+@media(min-width:720px),(max-height:500px) and (orientation:landscape){
+  #panel.wide #content{margin-top:10px}
+  #panel.wide #atlasBar{position:absolute;top:16px;right:80px;margin:0;font-size:12px}
+  #panel.wide h2{font-size:26px}
+  #plan{grid-template-columns:min(41vw,65dvh,470px) 1fr}
+  #places{max-height:min(65dvh,470px)}
+}
+@media(max-height:500px) and (max-width:640px) and (orientation:landscape){
+  #atlasBar span{display:none}
+}

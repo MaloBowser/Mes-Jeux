@@ -4,7 +4,9 @@ const T = THREE;
 const pi = Math.PI;
 const blocks=9, outer=(blocks-1)*32, edge=outer+48;
 const roads=Array.from({length:blocks+1},(_,i)=>i*64-outer-32);
-const mapWidth=edge*2+28;
+const worldSize=1152, mapWidth=worldSize+24;
+const wrap=value=>value-worldSize*Math.floor(value/worldSize+.5);
+const doors=[], bins=[],parks=[];
 const places = [
   {name:"Bungalow des Palmes", type:"Résidence", x:144, z:87, color:"#62d8bd"},
   {name:"Loft des Docks", type:"Résidence", x:-80, z:23, color:"#ca7757"},
@@ -19,14 +21,32 @@ const places = [
   {name:"Marina Sol", type:"Port de plaisance", x:272, z:215, color:"#298ab0"},
   {name:"Jardin Luna", type:"Grande roue", x:-208, z:-233, color:"#d97db2"},
   {name:"Radio Pacífico", type:"Studio radio", x:-272, z:215, color:"#965ecc"},
-  {name:"Hôtel Mirador", type:"Hôtel", x:208, z:-233, color:"#db903c"}
+  {name:"Hôtel Mirador", type:"Hôtel", x:208, z:-233, color:"#db903c"},
+  {name:"Collège des Flots",type:"École",x:-80,z:-169,color:"#347b9c"},
+  {name:"Lycée des Arts",type:"École",x:144,z:151,color:"#be6a35"},
+  {name:"Collège du Sud",type:"École",x:-208,z:87,color:"#27927b"},
+  {name:"Lycée Horizon",type:"École",x:80,z:-233,color:"#765495"},
+  {name:"Marché du port",type:"Épicerie",x:208,z:151,color:"#319270"},
+  {name:"Maison Lune",type:"Vêtements",x:-208,z:-41,color:"#af649c"},
+  {name:"Pizza Bella",type:"Restauration",x:-144,z:215,color:"#c94732"},
+  {name:"Boulangerie Alba",type:"Restauration",x:16,z:-169,color:"#d98a42"},
+  {name:"Ocean Garage",type:"Garage",x:-208,z:-169,color:"#3976ca"},
+  {name:"Café Arco",type:"Restauration",x:208,z:23,color:"#c6662d"},
+  {name:"Épicerie du parc",type:"Épicerie",x:-16,z:215,color:"#18795b"},
+  {name:"Atelier Soleil",type:"Vêtements",x:144,z:-169,color:"#be456d"},
+  {name:"Aéroport Est",type:"Aéroport",x:312,z:-137,color:"#1974a7"},
+  {name:"Aéroport Ouest",type:"Aéroport",x:-312,z:-137,color:"#1974a7"},
+  {name:"Armurerie Ion",type:"Armurerie",x:112,z:23,color:"#876bd0"},
+  {name:"Armurerie Nova",type:"Armurerie",x:-112,z:-41,color:"#876bd0"},
+  {name:"Temple du couchant",type:"Temple",x:-240,z:-105,color:"#bf7e32"},
+  {name:"Temple de l’aube",type:"Temple",x:240,z:87,color:"#bf7e32"}
 ];
 const profiles = [
   {name:"Nico", shirt:"#14736f", skin:"#bc7b55"},
   {name:"Alma", shirt:"#df2938", skin:"#bd805f"},
   {name:"Eli", shirt:"#ed991c", skin:"#744331"}
 ];
-const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const distance = (a,b) => Math.hypot(wrap(a.x-b.x),wrap(a.z-b.z));
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(v,hi));
 const obstacles = [];
 const scene = new T.Scene();
@@ -97,7 +117,7 @@ function solid(x,z,w,d,height) {
   obstacles.push({x,z,halfX:w/2,halfZ:d/2,height});
 }
 function blocked(x,z,radius,y=0) {
-  return Math.max(Math.abs(x),Math.abs(z))>edge-radius ||
+  return (y===0 && !onLand(x,z,radius)) ||
     obstacles.some(b=>y<b.height && Math.abs(x-b.x)<b.halfX+radius && Math.abs(z-b.z)<b.halfZ+radius);
 }
 
@@ -205,14 +225,14 @@ function building(root,x,z,place,facades,shops) {
   let floors = central ? 4+Math.floor(random*12) : 1+Math.floor(random*4);
   if(place){
     const i = places.indexOf(place);
-    kind = [0,2,3,3,0,2,1,2,0,0,3,0,2,1][i];
-    floors = [0,3,1,0,1,2,0,1,6,0,1,0,3,11][i];
+    kind = [0,2,3,3,0,2,1,2,0,0,3,0,2,1][i] ?? (place.type==="École"?2:i%4);
+    floors = [0,3,1,0,1,2,0,1,6,0,1,0,3,11][i] ?? (place.type==="École"?2:place.type==="Temple"?0:1);
     g.rotation.y = 0;
   } else if (z%64===16 || z%64===-48) g.rotation.y = pi;
   const color = place?.color || ["#dbc3a6","#b7cbd4","#935946","#eae6d8"][kind];
   const height = 4.5+floors*3.4;
   solid(x,z,15.4,14.4,height);
-  const storefront=place ? [3,3,3,0,1,2,3,3,3,3,0,3,3,3][places.indexOf(place)] : 3;
+  const storefront=addDoor(g,x,z,place,random,color);
   box(g,shops[storefront],0,1.67,0,15.05,3.31,14.06);
   box(g,color,0,3.74,0,15,.9,14);
   box(g,"#f7f0dd",0,4.22,0,15.7,.32,14.7);
@@ -299,7 +319,7 @@ function landmarks(root){
     for(let k=0;k<5;k++) box(mast,"#c53543",0,2*k,0,.26,.95,.26);
   }
   for(let i=-3;i<=3;i++){
-    const boat=group(root,316,-.9,204+i*14);
+    const boat=group(root,316,-.9,149+i*14);
     oval(boat,"#eee9df",0,0,0,5,1.15,1.55);
     box(boat,"#554334",0,5.3,0,.11,11,.11);
     const sail=new T.Shape();
@@ -331,17 +351,25 @@ function city(atlas,storeImage) {
   sea = surface("#168ba6",95);
   sea.envMap=environment;
   sea.roughness=.28;
-  box(root,sea,0,-1.7,0,1550,1,1550).castShadow=false;
+  box(root,sea,0,-1.7,0,2400,1,2400).castShadow=false;
+  transportLinks(root,facades,shops);
   box(root,surface("#d6ba88",42),0,-.7,0,2*edge+6,1.2,2*edge+6);
   box(root,surface("#454954",72),0,-.09,0,2*edge-18,.18,2*edge-18);
   const paving = surface("#bdb9ac",8,true);
   for(let x=-outer;x<=outer;x+=64){
     for(let z=-outer;z<=outer;z+=64){
       box(root,paving,x,.04,z,51,.1,51);
+      streetBin(x+1,z+24);
       for(const dx of [-16,16]) for(const dz of [-16,16]){
         const bx=x+dx, bz=z+dz;
         const place=places.find(p=>p.x===bx && p.z===bz+7);
         if(place===places[9] || place===places[11] || (!place && ((bx*7+bz*3)%11===0 || (Math.abs(x)===outer && dx===16)))){
+          if(rides.some(r=>r.model===tank && r.x===bx && r.z===bz)){
+            box(root,"#76828a",bx,.1,bz,17,.03,17);
+            for(const s of [-1,1]) box(root,"#ffbe56",bx+s*2.7,.125,bz,.14,.02,10);
+            continue;
+          }
+          parks.push({x:bx,z:bz});
           box(root,"#74a154",bx,.1,bz,17,.03,17);
           for(const s of [-1,1]) palm(root,bx+s*5,bz,6,leaf);
         } else building(root,bx,bz,place,facades,shops);
@@ -369,6 +397,7 @@ function city(atlas,storeImage) {
     }
     for(const s of [-1,1]) palm(root,r+6,s*(edge-6),8,leaf);
   }
+  streetServices(root);
   landmarks(root);
   batch(root);
   for(const p of places){
@@ -668,7 +697,7 @@ function populate(){
     const lane=roads[i%roads.length];
     const dir=i<roads.length*2?1:-1;
     const mesh=car(["#d5e0e6","#436782","#d7a747","#753532","#283547"][i%5],false,i%3);
-    traffic.push({mesh,lane,dir,horizontal:Math.floor(i/roads.length)%2===0,t:(i*131)%(edge*2-12)-edge+6,speed:7+i%5});
+    traffic.push({mesh,originalHeight:mesh.scale.y,lane,dir,horizontal:Math.floor(i/roads.length)%2===0,t:(i*131)%(edge*2-12)-edge+6,speed:7+i%5});
   }
   for(let i=0;i<blocks*blocks;i++){
     const mesh=person(i%3,["#3b5978","#eebca7","#f2eedf","#393744"][i%4]);
@@ -676,11 +705,23 @@ function populate(){
   }
 }
 function animateCity(dt,pos){
+  for(const bin of bins) bin.mesh.visible=distance(bin,pos)<100;
   for(const a of traffic){
+    if(a.taken) continue;
+    if(a.damage){skid(a,dt);continue}
     const offset=a.lane+(a.horizontal?1:-1)*a.dir*3;
     const ahead=p=>a.dir*((a.horizontal?p.x:p.z)-a.t);
     const inLane=p=>ahead(p)>0 && ahead(p)<5.2 && Math.abs((a.horizontal?p.z:p.x)-offset)<2;
-    const travel=inLane(game.car) || (!game.driving && inLane(game)) ? 0 : a.speed*dt;
+    if(a.stop>0) a.stop-=dt;
+    if(a.forced>0) a.forced-=dt;
+    a.stopped=a.stop>0 || inLane(pos) || rides.some(r=>!r.pos.stored && inLane(r.pos)) || traffic.some(b=>{
+      if(b===a || b.taken) return false;
+      const p=b.mesh.position;
+      if(b.damage || a.horizontal===b.horizontal) return inLane(p);
+      if(a.horizontal) return false;
+      return ahead(p)>3.8 && ahead(p)<5.4 && Math.abs(p.x-offset)<7;
+    });
+    const travel=a.stopped?0:a.speed*dt;
     a.t+=a.dir*travel;
     if(Math.abs(a.t)>edge-3) a.t=-a.dir*(edge-3);
     a.mesh.position.set(a.horizontal?a.t:offset,0,a.horizontal?offset:a.t);
@@ -736,16 +777,23 @@ async function buildWorld(){
 }
 
 function follow(pos,yaw,pitch,driving){
-  const length=driving?8:4.7;
-  const high=driving?1.17:1.06;
+  const length=room?3.2:driving?currentVehicle().view:4.7;
+  const high=driving?currentVehicle().height:1.06;
   const target=new T.Vector3(pos.x,high+(pos.y||0),pos.z);
   const offset=new T.Vector3(Math.sin(yaw),Math.tan(pitch),Math.cos(yaw));
   let arm=length;
   for(let d=.25;d<length;d+=.22){
-    if(blocked(pos.x+offset.x*d,pos.z+offset.z*d,.15,target.y+offset.y*d)){
+    const x=pos.x+offset.x*d,z=pos.z+offset.z*d;
+    if(room ? Math.abs(x)>6.6 || Math.abs(z)>6.55 : blocked(x,z,.15,target.y+offset.y*d)){
       arm=Math.max(.15,d-.24);
       break;
     }
+  }
+  if(!driving && arm<2.1){
+    player.visible=false;
+    camera.position.set(pos.x,target.y+.57,pos.z);
+    camera.lookAt(camera.position.clone().sub(offset));
+    return;
   }
   camera.position.copy(target).addScaledVector(offset,arm);
   camera.lookAt(target);

@@ -8,6 +8,7 @@
 </head>
 <body>
   <canvas id="world" hidden></canvas>
+  <canvas id="cab" width="1000" height="560" hidden></canvas>
   <main id="title">
     <a class="back" href="../../index.html"><i data-icon="left"></i> Mes jeux</a>
     <div class="menu">
@@ -30,9 +31,11 @@
     </div>
     <button id="task" aria-label="Missions"></button>
     <button id="radar" title="Ouvrir la carte" aria-label="Ouvrir la carte"><canvas id="mini" width="360" height="360"></canvas></button>
+    <div id="tools"><button id="viewKey"><kbd>V</kbd> Vue</button><button id="fireKey"><kbd>T</kbd> Tir</button></div>
     <div id="speed"></div>
     <div id="prompt"></div>
     <nav>
+      <button id="more"><kbd>B</kbd> Actions</button>
       <button id="mapKey"><kbd>M</kbd> Carte</button>
       <button id="jobsKey"><kbd>J</kbd> Missions</button>
       <button id="pauseKey" aria-label="Pause"><i data-icon="pause"></i><span><kbd>Échap</kbd> Pause</span></button>
@@ -62,6 +65,10 @@
   <script src="../vendor/three.min.js"></script>
   <script src="facades.js"></script>
   <script src="ville.js"></script>
+  <script src="transports.js"></script>
+  <script src="quartiers.js"></script>
+  <script src="vie.js"></script>
+  <script src="circulation.js"></script>
   <script src="jeu.js"></script>
 </body>
 </html>
