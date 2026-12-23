@@ -9,10 +9,20 @@ const isShop=d=>shopKinds.includes(d.type) || d.type==="Garage" || d.type==="Arm
 const clockMinutes=()=>game.day*1440+game.minutes;
 
 function streetServices(root){
-  for(const x of [-192,0,192]){
-    for(const z of [-192,64,192]){
+  const centers=Array.from({length:blocks},(_,i)=>64*i-outer);
+  const parkingSign=new T.MeshBasicMaterial({map:texture(128,c=>{
+    c.fillStyle="#237ab7";c.fillRect(0,0,128,128);
+    c.fillStyle="white";c.font="bold 106px Arial";c.fillText("P",28,103);
+  })});
+  // Keep the original eight reservation IDs first.
+  const sites=[];
+  for(const x of [-192,0,192]) for(const z of [-192,64,192]) sites.push({x,z,station:z===64 || x===0});
+  for(const x of centers) for(const z of centers){
+    if(![-192,0,192].includes(x) || ![-192,64,192].includes(z)) sites.push({x,z});
+  }
+  for(const {x,z,station} of sites){
       const site=group(root,x,0,z);
-      if(z===64 || x===0){
+      if(station){
         stations.push({name:"Station-service",x,z});
         for(const s of [-1,1]){
           box(site,"#be3628",s*4,1,0,1.15,2,.97);
@@ -28,14 +38,13 @@ function streetServices(root){
       } else {
         for(const s of [-1,1]){
           const spot={x:x+s*2.35,z,name:"Parking "+(lots.length+1)};
-          spot.sign=box(site,"#237ab7",s*2.35,1.65,-4,1.1,1.1,.16);
+          box(site,parkingSign,s*2.35,1.65,-4,1.1,1.1,.16);
           box(site,metal,s*2.35,.76,-4,.09,1.5,.09);
           box(site,"#e9edf0",s*2.35,.114,-3.45,4.5,.025,.11);
           lots.push(spot);
         }
         for(const dx of [-4.7,0,4.7]) box(site,"#fff9e6",dx,.114,0,.11,.025,7);
       }
-    }
   }
   for(const s of [-1,1]) perimeter(s*333,-144,29,120);
   for(const temple of places.filter(p=>p.type==="Temple")){
@@ -49,7 +58,11 @@ function streetServices(root){
     crown.rotation.y=pi/4;
     box(g,"#f0b858",0,4.4,0,17,.32,17);
   }
-  for(const r of rides) if(r.model===tank) perimeter(r.x,r.z,8,8);
+  for(const r of rides) if(r.model===tank){
+    perimeter(r.x,r.z,8,8);
+    compounds.at(-1).military=true;
+    militaryCamp(root,r);
+  }
   buildFences();
 }
 const panels=[];
@@ -119,9 +132,17 @@ function addGuard(x,z,ride=-1){
   guards.push({x,z,mesh,ride,down:0});
 }
 function initLife(){
+  game.stamina ??=100;
+  game.awake ??=Math.max(0,game.minutes-480);
+  game.digest ??=0;
+  game.decor ??={};
+  game.kits ??=0;
+  game.houses ??={};
+  for(const island of islands) setHouse(island,!!game.houses[island.name]);
   game.baskets ??=0;
   game.drinks ??=0;
   game.meals ??=0;
+  game.fruit ??=0;
   game.pantry ??=0;
   game.wrappers ??=0;
   game.looted ??={};
@@ -136,7 +157,7 @@ function initLife(){
   if(game.driving && game.ride && game.ride<rides.length && !game.access.includes(game.ride)) game.access.push(game.ride);
   for(const c of compounds) addGuard(c.x-3,c.z+c.d-2);
   rides.forEach((r,i)=>{
-    if(!i) return;
+    if(!i || fleet.includes(r)) return;
     if(r.model===boat) addGuard(Math.sign(r.x)*302.5,r.z,i);
     else addGuard(r.x+3.45,r.z,i);
   });
@@ -159,7 +180,7 @@ function passFence(from,x,z){
   vertical=0;
   player.position.y=roadHeight(x,z)+.1;
   const site=compounds.findIndex(c=>insideSite(c,x,z));
-  if(site>=0 && !guards[site].down && game.pass!==game.day) alarm("Intrusion en zone surveillée");
+  if(site>=0 && !guards[site].down && (compounds[site].military || game.pass!==game.day)) alarm("Intrusion en zone surveillée");
   return true;
 }
 function nearFence(){
@@ -201,29 +222,117 @@ function guardHit(g){
   g.down=12;
   alarm(rides[g.ride]?.model===plane?"Policier de piste étourdi":"Garde temporairement étourdi");
 }
+function shopGoods(type){
+  if(type==="Épicerie" || type==="Restauration") return [
+    {name:"Panier de courses",price:12,item:"baskets"},
+    {name:"Pack de jus",price:5,item:"drinks"},
+    {name:"Plat du jour",price:18,item:"meals"},
+    {name:"Fruits frais",price:5,item:"fruit"}
+  ];
+  if(type==="Armurerie") return arsenal;
+  const outfit=type==="Vêtements";
+  return [["Bleu lagon","#197a9f"],["Rouge corail","#df3925"],["Sable","#f2debc"],["Noir carbone","#232632"]]
+    .map(([name,color])=>({name:(outfit?"Tenue · ":"Peinture · ")+name,color,price:outfit?45:95}));
+}
+function collectGoods(goods,id,type){
+  const product=goods[id];
+  if(product.item) game[product.item]++;
+  else if(type==="Armurerie") game.weapon=id;
+  else if(type==="Vêtements"){
+    game.shirt=product.color;
+    player.userData.clothes.color.set(game.shirt);
+  } else {
+    game.paint=product.color;
+    vehicle.userData.body.color.set(game.paint);
+  }
+}
+function nearShelf(){
+  const p=game.inside;
+  return room.shelves?.find(s=>Math.abs(p.x-s.x)<1.9 && Math.abs(p.z-s.z)<=1.32);
+}
+function cartTotal(){
+  return game.inside.cart.reduce((sum,id)=>sum+room.goods[id].price,0);
+}
+function addToCart(id){
+  const product=room.goods[id],cart=game.inside.cart;
+  if(!product.item && cart.includes(id)) return notify("Déjà dans le panier");
+  cart.push(id);
+  save();
+  notify(product.name+" · Panier "+cartTotal()+" €");
+}
+function cartMenu(){
+  const p=game.inside;
+  const counter=Math.abs(p.x)<1.6 && p.z<-.86 && !p.wait;
+  const total=cartTotal();
+  menu("Mon panier","<p>"+p.cart.length+" article(s) · "+total+" € · Solde "+game.cash+" €</p>");
+  if(counter) action("Payer "+total+" €",()=>{
+    if(game.cash<total) return;
+    game.cash-=total;
+    for(const id of p.cart) collectGoods(room.goods,id,room.door.type);
+    p.cart=[];
+    dismiss();
+    if(room.door.index===target() && game.mission.id===3) progress();
+    else notify("Achats rangés · −"+total+" €");
+    save();
+  },game.cash<total?"Solde insuffisant":"Passer en caisse",true).disabled=game.cash<total;
+  else action("Rejoindre la caisse",dismiss,"Avance au centre, derrière les clients");
+  for(const id of new Set(p.cart)){
+    const product=room.goods[id];
+    action("Retirer · "+product.name+" × "+p.cart.filter(i=>i===id).length,()=>{
+      p.cart.splice(p.cart.indexOf(id),1);
+      save();
+      if(p.cart.length) cartMenu(); else dismiss();
+    },product.price+" € l’unité");
+  }
+  action("Retour",dismiss);
+}
 function queueStart(){
   if(!isShop(room.door)) return;
   const cache=interiors.get(room.door.type);
   room.line=cache.line ??=[];
-  game.inside.wait ??=5;
-  for(let i=room.line.length;i<2;i++){
-    const shopper=person(i,["#4682ae","#bf6844"][i]);
+  game.inside.cart ??=[];
+  game.inside.wait ??=7.5;
+  game.inside.skipped ??=0;
+  for(let i=room.line.length;i<3;i++){
+    const shopper=person(i,["#4682ae","#bf6844","#d7ac42"][i]);
     room.interior.add(shopper);
     room.line.push(shopper);
   }
+  for(const npc of room.line) npc.userData.pushed=0;
   queueStep(0);
+}
+function inLine(){
+  const p=game.inside;
+  return room?.line && Math.abs(p.x)<1.55 && p.z<2 && p.wait>0;
+}
+function pushShopper(){
+  const p=game.inside;
+  if(!inLine()) return;
+  const last=room.line[2-p.skipped];
+  if(distance(p,last.position)>1.65) return notify("Approche-toi de la file");
+  last.userData.pushed=.55;
+  p.skipped++;
+  p.wait=Math.max(0,p.wait-2.5);
+  notify("Tu passes devant un client");
 }
 function queueStep(dt){
   if(!room.line) return;
   const p=game.inside;
-  p.wait=Math.max(0,p.wait-dt);
+  if(inLine()) p.wait=Math.max(0,p.wait-dt);
   room.line.forEach((npc,i)=>{
-    const progress=(5-p.wait)/2.5;
+    const progress=3-p.skipped-p.wait/2.5;
     const leave=clamp(progress-i,0,1);
-    npc.position.set(-4.2*leave,.02,-2.36+1.43*Math.max(0,i-progress));
-    npc.rotation.y=leave>0?pi/2:0;
-    npc.visible=leave<1;
-    stride(npc,progress*12,leave>0 ? .52 : 0);
+    if(npc.userData.pushed>0){
+      npc.userData.pushed-=dt;
+      npc.position.x+=dt*3;
+      npc.rotation.y=-pi/2;
+      npc.visible=npc.userData.pushed>0;
+    } else {
+      npc.position.set(-1.85*leave,.02,-2.36+1.27*Math.max(0,i-progress));
+      npc.rotation.y=leave>0?pi/2:0;
+      npc.visible=i<3-p.skipped && leave<1;
+    }
+    stride(npc,p.wait*5,leave>0 ? .52 : 0);
   });
 }
 function theftOption(d){
@@ -231,7 +340,8 @@ function theftOption(d){
   action("Voler un article",()=>shopMenu(d,true),empty?"Déjà volé aujourd’hui":"Choisir un objet · Alerte la police").disabled=empty;
 }
 function raid(label,take){
-  if(!room || game.raids[game.inside.id]===game.day) return;
+  if(!room || !isShop(room.door) && (room.door.type!=="Résidence" || ownsHome(room.door)) ||
+     game.raids[game.inside.id]===game.day) return;
   const shop=isShop(room.door);
   game.raids[game.inside.id]=game.day;
   if(take) take();
@@ -269,8 +379,13 @@ function serviceMenu(){
   }
 }
 function nearPump(){
-  return stations.some(p=>distance(transport(),p)<6) || (currentVehicle().model===plane && !transport().y && Math.abs(transport().x)>304 && airport(transport().x,transport().z)) ||
-    (currentVehicle().model===boat && Math.abs(transport().x)<314 && Math.abs(transport().z)<290);
+  const v=transport();
+  if(stations.some(p=>distance(v,p)<6)) return true;
+  if(currentVehicle().model===plane && !v.y){
+    return Math.abs(v.x)>304 && airport(v.x,v.z) ||
+      islands.some(p=>p.runway && Math.abs(v.x-p.x-65)<14 && Math.abs(v.z-p.z+44)<181);
+  }
+  return currentVehicle().model===boat && Math.abs(v.x)<314 && Math.abs(v.z)<290;
 }
 function reserved(i){
   return game.parcels[i]>clockMinutes();
@@ -278,7 +393,8 @@ function reserved(i){
 function parkingMenu(){
   menu("Places de parking","<p>Réserve une place pour quatre heures en jeu. Solde de "+game.cash+" €.</p>");
   const here=game.driving?parkingSpot():-1;
-  const ordered=lots.map((spot,i)=>({spot,i})).sort((a,b)=>Number(b.i===here)-Number(a.i===here));
+  const ordered=lots.map((spot,i)=>({spot,i})).sort((a,b)=>Number(b.i===here)-Number(a.i===here) ||
+    distance(pos(),a.spot)-distance(pos(),b.spot));
   ordered.forEach(({spot,i})=>{
     const free=!reserved(i);
     action((i===here?"Ici · ":"")+spot.name+" · "+Math.round(distance(pos(),spot))+" m",()=>{
@@ -305,6 +421,10 @@ function nearDriver(id){
   return nearest;
 }
 function assignCar(v){
+  if(v.source==="police"){
+    rides.push({...patrolRide,mesh:patrolModel(),pos:v});
+    return;
+  }
   const a=traffic[v.source];
   a.taken=true;
   rides.push({name:"Voiture n° "+(v.source+1),letter:"V",mesh:a.mesh,pos:v,view:8,height:1.17,radius:1.9});
@@ -318,6 +438,7 @@ function watchingGuard(id){
   return guards.find(g=>g.ride===id && !g.down && distance(g,r.pos)<range);
 }
 function boardRide(id){
+  if(rides[id].police && !hasKeys(id)) return notify("Voiture vide · Verrouillée");
   const guard=watchingGuard(id);
   if(guard) return previewRide(id);
   const r=rides[id];
@@ -378,7 +499,7 @@ function previewRide(id,driver=null){
     },driver.forced>0?"Le conducteur appellera la police":"Utilise "+(touchMode?"Frapper":"R")+" devant la voiture à l’arrêt").disabled=!(driver.forced>0);
     return;
   }
-  const owner=r.model===plane?"Policier de piste":"Garde";
+  const owner=r.model===plane?"Policier de piste":r.model===tank?"Militaire":"Garde";
   action("Retour",dismiss,owner+" en surveillance · Accès bloqué");
 
 }

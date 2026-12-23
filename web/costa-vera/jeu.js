@@ -79,7 +79,7 @@ function readSave(){
 function save(){
   if(!game || trial) return;
   try{
-    game.ruins=ruins.map(({door,until})=>({id:doors.indexOf(door),since:until-rebuildMinutes}));
+    game.ruins=ruins.map(({door,until})=>({id:doors.indexOf(door),height:door.wall.height,since:until-rebuildMinutes}));
     game.litter=litter.map(m=>({x:m.position.x,z:m.position.z,item:m.userData.item}));
     game.fires=fires.filter(f=>f.remaining>0).map(({id,remaining})=>({id,remaining}));
     localStorage.setItem(saveKey,JSON.stringify(game));
@@ -135,20 +135,24 @@ function controls(){
   const rows=touchMode ? [
     ["Avancer et tourner","Joystick gauche"],["Courir","Pousser à fond"],
     ["Tourner la caméra","Glisser sur le décor"],["Braquer","Joystick gauche"],
-    ["Conduire","Maintenir une pédale"],["Carte et GPS","Toucher le radar"],
+    ["Conduire","Maintenir une pédale"],["Téléportation","Véhicules puis Rejoindre"],["Carte et GPS","Toucher le radar"],
     ["Vue et tir","Boutons Vue et Tir"],["Missions","Toucher l’objectif"]
   ] : [
-    ["Avancer et tourner","ZQSD / WASD / flèches"],["Actions et véhicules","B"],
+    ["Avancer et tourner","ZQSD / WASD / flèches"],["Actions","B"],["Rejoindre un véhicule","G"],
     ["Tourner la caméra","Glisser la souris"],
     ["Tourner la vue à pied","C / V"],
     ["Courir","Maj"],["Sauter, escalader ou freiner","Espace"],["Changer de vue en véhicule","V"],["Tirer","T"],["Monter ou descendre","F"],
     ["Frapper à pied","R"],["Interagir à proximité","E"],["Carte et GPS","M"],["Missions","J"],["Pause","Échap"]
   ];
   menu("Commandes",rows.map(([label,key])=>`<div class="row">${label}<kbd>${key}</kbd></div>`).join("")+
-    "<p>La caméra suit tes virages. Entre par les portes, approche-toi du lit ou du comptoir. Les ponts rejoignent le côté opposé de la carte. Ouvre Actions pour localiser un véhicule.</p>"+
-    "<p>Garage · Ouvre Actions chez toi pour ranger et récupérer tes véhicules. Les véhicules libres se prennent directement. Pour ranger un bateau ou un avion, ouvre Actions à l’arrêt.</p>"+
+    "<p>La caméra suit tes virages. Avance contre une porte ou utilise Entrer. En magasin, ajoute des articles près des rayons. Rejoins la file au centre pour payer. Tu peux pousser un client ou sortir sans payer, ce qui alerte la police. Les ponts rejoignent le côté opposé de la carte. Ouvre Véhicules pour te téléporter ou choisir une destination GPS.</p>"+
+    "<p>IKU · Choisis tes meubles en magasin. Chez toi, ouvre Actions pour les installer ou les ranger. Roc BTP vend les kits à utiliser sur les terrains des îles. La carte indique les huit îles. À l’arrêt dans un camion, ouvre Actions puis Chargement pour ramasser les objets à proximité ou les déposer.</p>"+
+    "<p>Courir, nager et sauter coûtent du souffle. Marche ou arrête-toi pour le récupérer. Les repas rendent de l’énergie progressivement. La faim et plus de 16 h d’éveil accélèrent la fatigue. Au lit, choisis la durée de ton sommeil.</p>"+
+    "<p>À 0 % d’énergie, tu es transporté à l’hôpital. Tu peux aussi aller voir le Dr Morel pour te reposer. Seules les patrouilles avec un agent à bord peuvent être volées.</p>"+
+    "<p>Garage · Avance vers le volet GARAGE pour gérer tes véhicules. Construis une maison sur une île pour débloquer le tunnel secret entre tes garages. La traversée prend deux secondes, à pied ou à bord d’un véhicule terrestre. Les trois logements de départ et les maisons des îles sont indestructibles.</p>"+
+    "<p>Ports · Marina Sol accueille le yacht Solstice et le Port des Docks le catamaran Mistral. Les deux quais sont surveillés. Pour ranger un bateau ou un avion, ouvre Actions à l’arrêt.</p>"+
     "<p>Blindé · Le canon et les chenilles peuvent briser les clôtures, les poubelles et les véhicules. Les personnages touchés sont temporairement étourdis.</p>"+
-    "<p>Avion · Accélère pour monter. Relâche pour garder ton altitude. Maintiens le frein pour te poser sur terre ou sur l’eau. La commande Piste auto rejoint un aéroport. Chaque immeuble détruit fait tomber ton avion et lui retire 20 % de vie. Au cinquième, il est hors service.</p>"+
+    "<p>Avion · Accélère pour monter. Relâche pour garder ton altitude. Maintiens le frein pour te poser sur terre ou sur l’eau. Choisis une île avec une piste ou un aéroport sur la carte, puis utilise Piste auto. Une seconde pression te rend les commandes. Seuls les avions peuvent endommager les immeubles. Les étages sous le choc restent debout. Chaque nouvel immeuble touché fait tomber ton avion et lui retire 20 % de vie. Au cinquième, il est hors service.</p>"+
     "<p>Approche une voiture à l’arrêt pour voir son aperçu. Les véhicules sont gratuits. Frappe le conducteur à l’arrêt puis monte à bord. Les policiers de piste et les gardes protègent les autres véhicules. Le garage vend un brise-clôture. Saute en avançant pour escalader une clôture. Les vols et les agressions alertent la police. Reste hors de vue ou à plus de 55 m pendant 6 secondes pour la semer.</p>");
   action(game?"Retour en jeu":"Retour",dismiss);
 }
@@ -166,6 +170,7 @@ function settings(){
 }
 let shadows=!touchMode;
 function pause(){
+  if(collapseTime) return;
   if(trial) endTrial();
   save();
   menu("Pause",`<p>${profiles[game.person].name} · Jour ${game.day} · ${places[game.home].name}</p>`);
@@ -182,6 +187,7 @@ function pause(){
   }
   action("Retour à la maison",()=>{
     if(game.heat || game.driving && transport().wreck) return;
+    if(game.inside?.cart?.length) return notify("Passe à la caisse ou sors par la porte");
     if(room) exitRoom();
     if(game.driving && currentVehicle().model===plane){
       const planeInfo=currentVehicle();
@@ -195,7 +201,7 @@ function pause(){
     if(!game.car.stored) Object.assign(game.car,{x:p.x-2,z:p.z+5,angle:pi/2});
     speed=0; yaw=1.88; vertical=0; player.position.y=.1;
     advanceTime(30); save(); dismiss();
-  },game.heat?"Indisponible pendant une poursuite":"Avec la voiture · 30 min").disabled=!!game.heat || !!(game.driving && transport().wreck);
+  },game.inside?.cart?.length?"Vide le panier ou passe à la caisse":game.heat?"Indisponible pendant une poursuite":"Avec la voiture · 30 min").disabled=!!game.inside?.cart?.length || !!game.heat || !!(game.driving && transport().wreck);
   action("Menu principal",()=>{save();location.reload()},storageOk?"Partie sauvegardée":"Sauvegarde indisponible");
 }
 
@@ -283,13 +289,27 @@ async function launch(data){
     game=data;
     initVehicles();
     initLife();
+    if(game.driving && transport().landing?.name){
+      route=[...places,...islands].find(p=>p.name===transport().landing.name) || null;
+    }
     parcels.forEach((p,i)=>p.visible=!game.looted[i]);
     game.bag ??=0;
     for(const p of game.litter || []) dropTrash(p);
-    for(const {id,since,until} of game.ruins || []){
+    if(!game.siteSupplies){
+      for(const r of fleet.filter(r=>r.capacity || r.tool)){
+        dropTrash({x:r.x+3.4,z:r.z,item:"barrel"});
+        dropTrash({x:r.x+3.4,z:r.z+1.6,item:"crate"});
+      }
+      game.siteSupplies=true;
+    }
+    if(!game.cityRestored){
+      game.ruins=[];
+      game.cityRestored=true;
+    }
+    for(const {id,since,until,height} of game.ruins || []){
       // Older saves recorded the end of a one-hour repair.
       const deadline=(since ?? (until-60))+rebuildMinutes;
-      if(doors[id] && deadline>clockMinutes()) collapseBuilding(doors[id],deadline);
+      if(doors[id] && deadline>clockMinutes()) collapseBuilding(doors[id],height,deadline);
     }
     for(const fire of game.fires || []) if(doors[fire.id]) startFire(fire.id,fire.remaining);
     if(game.inside && doors[game.inside.id]) enterRoom(game.inside.id,true);
@@ -312,12 +332,50 @@ async function launch(data){
 }
 
 const pos=()=>game.driving?transport():game;
-function advanceTime(minutes){
+function advanceTime(minutes,sleeping=false){
   game.minutes+=minutes;
   game.day+=Math.floor(game.minutes/1440);
   game.minutes%=1440;
-  game.food=Math.max(0,game.food-minutes*.075);
-  game.energy=Math.max(0,game.energy-minutes*.057);
+  game.food=Math.max(0,game.food-minutes*(sleeping ? .045 : .105));
+  const recovered=Math.min(game.digest,minutes*.24);
+  game.digest-=recovered;
+  if(sleeping){
+    game.energy=Math.min(100,game.energy+recovered);
+    return;
+  }
+  game.awake+=minutes;
+  const hunger=clamp(1-game.food/25,0,1);
+  const overtime=clamp((game.awake-960)/300,0,1);
+  const fatigue=minutes*(.052+.05*hunger+.06*overtime);
+  game.energy=clamp(game.energy-fatigue+recovered,0,100);
+}
+function eat(food,energy){
+  game.food=Math.min(100,game.food+food);
+  game.digest=Math.min(20,game.digest+energy);
+}
+function rest(hours,medical=false){
+  advanceTime(hours*60,true);
+  game.stamina=100;game.windDown=false;
+  game.awake=medical || hours===8?0:Math.max(0,game.awake-hours*120);
+  game.energy=medical || hours===8?100:Math.min(100,game.energy+hours*13);
+}
+function sleepMenu(){
+  menu("Sommeil","<p>Énergie "+Math.ceil(game.energy)+" % · Fatigue accumulée sur "+Math.floor(game.awake/60)+" h</p>");
+  for(const hours of [1,4,8]){
+    action(hours===1?"Sieste · 1 h":"Dormir "+hours+" h",()=>{
+      rest(hours);dismiss();save();notify("Réveil · Énergie "+Math.ceil(game.energy)+" %");
+    },hours===8?"Récupération complète":"Énergie après repos · "+Math.min(100,Math.ceil(game.energy+hours*13+Math.min(game.digest,hours*60*.24)))+" %");
+  }
+  action("Retour",dismiss);
+}
+function effort(amount){
+  game.stamina=clamp(game.stamina-amount,0,100);
+  if(amount>0){
+    game.energy=Math.max(0,game.energy-amount*.024);
+    game.food=Math.max(0,game.food-amount*.015);
+  }
+  if(game.stamina<=0) game.windDown=true;
+  if(game.stamina>=35) game.windDown=false;
 }
 function target(){
   const m=game.mission;
@@ -355,6 +413,10 @@ function nearby(){
   const location=pos();
   return places.findIndex(p=>distance(location,p)<(game.driving?8:4.5));
 }
+function flightDestination(){
+  return game.driving && currentVehicle().model===plane && transport().fuel>0 &&
+    (route?.runway || route?.type==="Aéroport");
+}
 function airControl(){
   return game.driving && currentVehicle().model===plane && !transport().wreck &&
     (transport().y>0 || transport().landing || !onLand(transport().x,transport().z));
@@ -362,13 +424,15 @@ function airControl(){
 function interact(){
   if(room) return roomUse();
   if(game.driving && (transport().wreck || transport().fallSpeed)) return;
-  if(airControl()){
+  if(airControl() || flightDestination()){
     return landPlane();
   }
   const i=nearby();
   const door=nearDoor();
   if(!game.driving && !door && nearParcel()>=0) return cityActions();
   if(game.heat) return notify("Attends la fin de la poursuite");
+  const plot=nearPlot();
+  if(plot) return buildMenu(plot);
   if(door?.ruin) return notify("Reconstruction dans "+repairTime(door.ruin)+" en jeu");
   if(door && fires.some(f=>doors[f.id]===door)) return notify("Incendie · Ouvre Actions pour l’éteindre");
   const m=game.mission;
@@ -378,8 +442,13 @@ function interact(){
     progress();
     return;
   }
-  if(atGarage()) return homeGarage();
+  if(atGarage()) return enterGarage();
   if(game.driving && nearPump() && Math.abs(speed)<2) return serviceMenu();
+  if(game.driving && currentVehicle().tool && Math.abs(speed)<2){
+    transport().raised=!transport().raised;
+    save();return;
+  }
+  if(game.driving && currentVehicle().capacity) return cargoMenu();
   if(game.driving) return notify("Descends du véhicule pour entrer");
   if(door) return enterRoom(doors.indexOf(door));
   if(i===9 || i===11) return shopMenu({...places[i],index:i});
@@ -406,7 +475,7 @@ function shopMenu(p,stealing=false){
   }
   if(i>=0 && i<3){
     if(game.home!==i){
-      buy("Emménager ici",300,()=>game.home=i);
+      buy("Emménager ici",300,()=>{game.home=i;if(room?.decor) applyDecor()});
     }
   } else if(p.type==="Restauration" || p.type==="Épicerie"){
     if(stealing){
@@ -414,22 +483,17 @@ function shopMenu(p,stealing=false){
       else buy("Panier de courses",12,()=>game.baskets++);
       buy("Pack de jus",5,()=>game.drinks++);
     } else {
-      if(p.type==="Restauration") buy("Plat du jour",18,()=>{game.food=100;game.wrappers++});
+      if(p.type==="Restauration") buy("Plat du jour",18,()=>{eat(100,16);game.wrappers++});
       else buy("Panier de courses à emporter",12,()=>game.baskets++);
       buy(p.type==="Restauration"?"Jus de mangue":"Fruits frais",5,()=>{
         game.wrappers++;
-        game.food=Math.min(100,game.food+24);
-        game.energy=Math.min(100,game.energy+18);
+        eat(24,8);
       });
     }
   } else if(p.type==="Vêtements" || p.type==="Garage"){
     const outfit=p.type==="Vêtements";
-    for(const [name,color] of [["Bleu lagon","#197a9f"],["Rouge corail","#df3925"],["Sable","#f2debc"],["Noir carbone","#232632"]]){
-      buy((outfit?"Tenue · ":"Peinture · ")+name,outfit?45:95,()=>{
-        if(outfit){game.shirt=color;player.userData.clothes.color.set(color)}
-        else {game.paint=color;vehicle.userData.body.color.set(color)}
-      });
-    }
+    const goods=shopGoods(p.type);
+    goods.forEach(({name,price},id)=>buy(name,price,()=>collectGoods(goods,id,p.type)));
     if(!outfit && !game.breaker) buy("Brise-clôture à impulsion",65,()=>game.breaker=true);
     if(!stealing && !outfit && !game.boost) buy("Améliorer le moteur",530,()=>game.boost=true);
   } else if(p.type==="Armurerie"){
@@ -438,17 +502,17 @@ function shopMenu(p,stealing=false){
       else buy(gun.name,gun.price,()=>game.weapon=id);
     });
   } else if(p.type==="Temple"){
-    buy("Méditer 1 heure",0,()=>{advanceTime(60);game.energy=Math.min(100,game.energy+45)});
+    buy("Méditer 1 heure",0,()=>{rest(1)});
   } else if(p.type==="Aéroport" || i===10){
     action("Voir les véhicules",vehicleMap);
   } else if(i===9 || i===11) {
-    buy("Se reposer 1 heure",0,()=>{advanceTime(60);game.energy=Math.min(100,game.energy+38)});
+    buy("Se reposer 1 heure",0,()=>{rest(1)});
   } else {
     action("Voir les missions",missions);
   }
   if(shopping && game.cash<(i===3?5:45)){
     buy(i===3?"Retirer le repas prépayé":"Retirer la tenue prépayée",0,()=>{
-      if(i===3) game.food=100;
+      if(i===3) eat(100,16);
       else {
         game.shirt="#197a9f";
         player.userData.clothes.color.set(game.shirt);
@@ -473,6 +537,31 @@ function drawMap(canvas,full,span=mapWidth){
   const sea=c.createLinearGradient(0,0,n*.45,n);
   sea.addColorStop(0,"#114668");sea.addColorStop(1,"#087d84");
   c.fillStyle=sea;c.fillRect(0,0,n,n);
+  if(full && span===mapWidth){
+    const base=places.find(p=>p.type==="Aéroport");
+    c.textAlign="center";
+    for(let d=4000;d<16000;d+=4000){
+      c.strokeStyle="#bafcff38";c.beginPath();c.arc(n/2,n/2,d*scale,0,2*pi);c.stroke();
+      c.fillStyle="#bafcffaa";c.font="16px Segoe UI";c.fillText(d/1000+" km",n/2,n/2-d*scale-6);
+    }
+    const target=destination();
+    if(target){
+      c.strokeStyle="#ffbe64";c.lineWidth=3;c.setLineDash([9,7]);
+      c.beginPath();c.moveTo(X(pos().x),Y(pos().z));c.lineTo(X(target.x),Y(target.z));c.stroke();c.setLineDash([]);
+    }
+    for(const p of [base,...islands.filter(p=>p.runway)]){
+      const x=X(p.x),y=Y(p.z);
+      c.fillStyle=p===target?"#ffc25a":"#f5e1b4";
+      c.beginPath();c.arc(x,y,15,0,2*pi);c.fill();
+      c.fillStyle="#143f51";c.fillRect(x-3,y-10,6,20);
+      c.fillStyle="#ffffff";c.font="bold 21px Segoe UI";
+      c.fillText(p===base?"Costa Vera":p.name,clamp(x,108,n-108),y+39);
+    }
+    c.fillStyle="#ff6033";c.strokeStyle="white";c.lineWidth=2;
+    c.beginPath();c.arc(X(pos().x),Y(pos().z),7,0,2*pi);c.fill();c.stroke();
+    return;
+  }
+
   if(full){
     c.strokeStyle="#c7fdff1e";c.lineWidth=1;
     for(let i=0;i<n;i+=n/12){
@@ -507,9 +596,23 @@ function drawMap(canvas,full,span=mapWidth){
     rect(x,z,1.5,50,"#94afae66");rect(x,z,50,1.5,"#94afae66");
   }
   for(const b of obstacles){
-    if(b.halfX<=1 || !full && distance(center,b)>140) continue;
+    if(!b.height || b.halfX<=1 || !full && distance(center,b)>140) continue;
     rect(b.x+1,b.z+2,b.halfX*2,b.halfZ*2,"#354c60");
     rect(b.x,b.z,b.halfX*2,b.halfZ*2,b.height>18?"#a5bac4":"#879da7");
+  }
+  for(const island of islands){
+    if(!full && distance(center,island)>island.radius+130) continue;
+    for(const [delta,color] of [[5,"#66c5b9"],[0,"#ecc992"],[-12,"#6daf81"]]){
+      c.fillStyle=color;c.beginPath();c.arc(X(island.x),Y(island.z),(island.radius+delta)*scale,0,2*pi);c.fill();
+    }
+    if(island.runway){
+      const {x,z}=island;
+      rect(x+65,z-44,27,362,"#344452");
+      for(let j=-11;j<=6;j++) rect(x+65,z+20*j,.87,8,"#fff4d8");
+      rect(x+32,z+84,47,9,"#616065");
+      rect(x+10,z+47,3,83,"#d4b481");
+      rect(x+36,z+104,9,9,"#f1ede0");
+    }
   }
   for(const p of parks) rect(p.x,p.z,17,17,"#54b389");
   for(const site of compounds){
@@ -537,12 +640,17 @@ function drawMap(canvas,full,span=mapWidth){
     c.strokeStyle="#ffbf50";c.lineWidth=4;c.setLineDash([6,6]);c.stroke();c.setLineDash([]);
     marker(dest,"#ffbc4c",full?21:15);
   }
-  places.forEach((p,i)=>marker(p,mapColor(p,i),full?11:9,full?String(i+1):i===game.home?"H":""));
+  places.forEach((p,i)=>marker(p,mapColor(p,i),full?11:9,p===hospital?"+":full?String(i+1):i===game.home?"H":""));
   rides.forEach((r,i)=>{
-    if(!r.pos.stored && (!game.driving || i!==game.ride)) marker(r.pos,r.model===tank?"#ffbb57":"#6bd4ff",full?12:10,r.letter);
+    if(!r.pos.stored && (!r.police || hasKeys(i)) && (!game.driving || i!==game.ride)) marker(r.pos,r.model===tank?"#ffbb57":"#6bd4ff",full?12:10,r.letter);
   });
   for(const p of stations) marker(p,"#ffca59",10,"E");
-  lots.forEach((p,i)=>{if(i%2===0) marker(p,reserved(i)||reserved(i+1)?"#6aef96":"#65c3ff",10,"P")});
+  lots.forEach((p,i)=>{
+    if(i%2 || !full && distance(center,p)>130) return;
+    const active=reserved(i)||reserved(i+1);
+    if(active || !full || span===800 || i<8) marker(p,active?"#6aef96":"#65c3ff",active?10:7,"P");
+  });
+  for(const p of islands) marker(p,p.door.vacant?"#ffc072":"#7efac9",13,p.door.vacant?"+":"H");
   for(const r of ruins) marker(r.door,"#ff9b55",10,"×");
   for(const f of fires) marker(doors[f.id],"#ff7146",10,"!");
   for(const cop of pursuit) marker(cop.officer.visible?cop.officer.position:cop,"#ff4054",9);
@@ -560,55 +668,122 @@ function drawMap(canvas,full,span=mapWidth){
     c.font="bold 22px Arial";c.fillStyle="white";c.textAlign="center";c.fillText("N",n/2,27);
   }
 }
+function travelStop(){
+  if(game.heat) return "Termine la poursuite pour te téléporter.";
+  if(game.inside?.cart?.length) return "Paie ou vide ton panier avant de partir.";
+  if(game.driving && (Math.abs(speed)>=2 || transport().y || transport().landing || transport().wreck)) return "Arrête ton véhicule pour te téléporter.";
+  return "";
+}
+function guardedRide(id){
+  const v=rides[id].pos;
+  return !hasKeys(id) && (watchingGuard(id) || compounds.some(c=>insideSite(c,v.x,v.z)));
+}
+function arrivalPoint(r){
+  const v=r.pos;
+  const site=compounds.find(c=>insideSite(c,v.x,v.z));
+  const candidates=[];
+  for(let i=0;i<24;i++){
+    const a=pi*i/12;
+    const d=site?1.15+Math.min(site.w/Math.abs(Math.sin(a)),site.d/Math.abs(Math.cos(a))):r.model===boat?7:r.radius+1.4;
+    const x=wrap((site || v).x+d*Math.sin(a)),z=wrap((site || v).z+d*Math.cos(a));
+    if(blocked(x,z,.42) || compounds.some(c=>insideSite(c,x,z)) ||
+      rides.some(other=>!other.pos.stored && distance({x,z},other.pos)<other.radius+.55) ||
+      traffic.some(car=>!car.taken && distance({x,z},car.mesh.position)<2.6)) continue;
+    candidates.push({x,z,angle:Math.atan2(x-v.x,z-v.z)});
+  }
+  return candidates.sort((a,b)=>distance(a,v)-distance(b,v))[0];
+}
+function reachVehicle(id){
+  const r=rides[id],v=r.pos;
+  if(travelStop() || r.crushed || v.destroyed || v.wreck || game.driving && game.ride===id || r.police && !hasKeys(id)) return;
+  if(v.stored && !garageExit(r)) return notify("Sortie encombrée · Libère une place");
+  const protectedSite=guardedRide(id);
+  const spot=protectedSite && arrivalPoint(r);
+  if(protectedSite && !spot) return notify("Accès encombré · Essaie le GPS");
+  if(room) exitRoom();
+  if(game.driving) Object.assign(game,crashExit(transport()),{driving:false});
+  speed=vertical=viewMode=lookDelay=strikeTime=0;
+  route=null;
+  held.clear();releaseTouches();
+  if(v.stored) return retrieveRide(id);
+  dismiss();
+  if(!spot) return boardRide(id);
+  Object.assign(game,spot);
+  yaw=player.rotation.y=spot.angle;
+  pitch=.26;
+  player.position.set(spot.x,footHeight(spot),spot.z);
+  notify(r.name+" · Accès surveillé");
+  save();updateHud();
+}
 function vehicleMap(){
-  menu("Véhicules","<p>Choisis un véhicule pour afficher sa position sur le GPS.</p>");
-  for(const r of rides){
-    if(r.pos.stored){
-      action(r.name+" · Au garage",()=>{
-        if(atGarage() && !game.driving && !game.heat) return homeGarage();
-        route=garagePoint();dismiss();
-      },"Garage de la maison");
-      continue;
-    }
-    action((r.pos.destroyed?"Épave · ":"")+r.name+" · "+Math.round(distance(pos(),r.pos))+" m",()=>{
-      route=r.pos;
-      dismiss();
-    },r.pos.destroyed?"Réparation depuis le garage de la maison":r.model===plane?"Aéroport · Accélère pour décoller":r.model===boat?"Embarque depuis la rive":"");
+  const stop=travelStop();
+  menu("Véhicules","<p>"+(stop || "Rejoins un véhicule ou indique sa position sur le GPS. En zone surveillée, tu arrives à l’entrée.")+"</p>");
+  for(const [id,r] of rides.entries()){
+    if(r.police && !hasKeys(id)) continue;
+    const v=r.pos,dest=v.stored?garagePoint():v;
+    const current=game.driving && game.ride===id;
+    const unavailable=v.destroyed || r.crushed || v.wreck;
+    const status=current?"Au volant":unavailable?"En réparation ou à réparer":v.stored?"Au garage":
+      guardedRide(id)?(r.port?r.port.name+" · Surveillé":"Surveillé"):hasKeys(id)?"À toi":"Disponible";
+    const row=document.createElement("div");
+    row.className="rideRow";
+    row.innerHTML='<span>'+r.name+'<small>'+status+' · '+formatDistance(dest)+'</small></span>';
+    const gps=document.createElement("button");
+    gps.textContent="GPS";
+    gps.onclick=()=>{route=dest;dismiss()};
+    const reach=document.createElement("button");
+    reach.textContent="Rejoindre";
+    reach.disabled=!!(stop || current || unavailable);
+    reach.onclick=()=>reachVehicle(id);
+    row.append(gps,reach);content.append(row);
   }
 }
 function mapColor(p,i){
   if(i===game.home) return "#65efb9";
-  if(isShop(p)) return "#ffd089";
+  if(p===hospital) return "#7ff0ee";
+  if(p===iku) return "#ffe37d";
+  if(isShop(p) || p.type==="BTP") return "#ffd089";
   if(p.type==="École") return "#c3b4ff";
   return "#f5fbff";
+}
+function formatDistance(p){
+  const meters=distance(pos(),p);
+  return meters>=1000?(meters/1000).toFixed(1).replace(".",",")+" km":Math.round(meters)+" m";
 }
 function showMap(){
   menu("Costa Vera",`<div id="atlasBar"><button id="scope"></button><span>GPS · T blindés · P parking · E essence</span></div>
     <div id="plan"><canvas id="cityMap" width="900" height="900"></canvas><div id="places"></div></div>`,true);
   const map=$("cityMap");
-  let span=Math.max(Math.abs(pos().x),Math.abs(pos().z))>375?mapWidth:800;
+  const range=Math.max(Math.abs(pos().x),Math.abs(pos().z));
+  let span=range>800 || game.driving && currentVehicle().model===plane?mapWidth:range>375?1700:800;
   const redraw=()=>{
-    $("scope").textContent=span===800?"Vue d’ensemble":"Zoom ville";
+    $("scope").textContent=span===800?"Îles proches":span===1700?"Monde":"Zoom ville";
     drawMap(map,true,span);
   };
-  $("scope").onclick=()=>{span=span===800?mapWidth:800;redraw()};
+  $("scope").onclick=()=>{span=span===800?1700:span===1700?mapWidth:800;redraw()};
   redraw();
   const pins=[];
   function pin(p,label,name,color,note){
     const b=document.createElement("button");
-    b.innerHTML=`<b style="background:${color}">${label}</b><span>${name}<small>${note}</small></span><em>${Math.round(distance(pos(),p))} m</em>`;
+    b.innerHTML=`<b style="background:${color}">${label}</b><span>${name}<small>${note}</small></span><em>${formatDistance(p)}</em>`;
     b.onclick=()=>{route=p;dismiss()};
     pins.push(p);
     $("places").append(b);
   }
+  for(const p of islands.filter(p=>p.runway)) pin(p,"✈",p.name,"#ffe18b",p.door.vacant?"Piste · Terrain libre":"Piste · Maison");
+  for(const p of places.filter(p=>p.type==="Aéroport")) pin(p,"✈",p.name,p.color,"Piste · Costa Vera");
+  for(const p of ports) pin(p,"⚓",p.name,"#62cbe8","Quai surveillé · "+p.yacht);
+  for(const p of [hospital,...places.filter(p=>p===iku || p.type==="BTP")]) pin(p,places.indexOf(p)+1,p.name,mapColor(p),p.type);
+  for(const p of islands) if(!p.runway) pin(p,p.door.vacant?"+":"H",p.name,"#83efcd",p.door.vacant?"Terrain constructible":"Ma maison");
   for(const r of rides) if(!r.pos.stored && r.model===tank) pin(r.pos,"T",r.name,"#ffbb57","Blindé");
-  places.forEach((p,i)=>pin(p,i+1,p.name,mapColor(p,i),i===game.home?"Chez toi":p.type));
-  for(const r of rides) if(!r.pos.stored && r.model!==tank) pin(r.pos,r.letter,r.name,"#6bd4ff",r.pos.destroyed?"Épave":"Véhicule");
+  places.forEach((p,i)=>{if(!pins.includes(p)) pin(p,i+1,p.name,mapColor(p,i),i===game.home?"Chez toi":p.type)});
+  for(const [id,r] of rides.entries()) if(!r.pos.stored && r.model!==tank && (!r.police || hasKeys(id))) pin(r.pos,r.letter,r.name,"#6bd4ff",r.pos.destroyed?"Épave":"Véhicule");
   pins.push(...stations,...lots);
   map.onclick=e=>{
     const point=v=>clamp((v/map.clientWidth-.5)*span,-worldSize/2,worldSize/2);
     const spot={name:"Repère",x:point(e.offsetX),z:point(e.offsetY)};
-    const nearest=pins.reduce((a,b)=>distance(a,spot)<distance(b,spot)?a:b);
+    const candidates=span===mapWidth?pins.filter(p=>p.runway || p.type==="Aéroport"):pins;
+    const nearest=candidates.reduce((a,b)=>distance(a,spot)<distance(b,spot)?a:b);
     route=distance(spot,nearest)<span*.024?nearest:spot;
     dismiss();
   };
@@ -618,13 +793,16 @@ function showMap(){
 $("radar").onclick=$("mapKey").onclick=showMap;
 $("task").onclick=$("jobsKey").onclick=missions;
 $("pauseKey").onclick=pause;
+$("cart").onclick=cartMenu;
 $("more").onclick=cityActions;
+$("fleetKey").onclick=vehicleMap;
 
 $("viewKey").onclick=changeView;
 $("fireKey").onclick=shoot;
 function enterCar(){
   if(trial) return endTrial();
   if(!game.driving && !room){
+    if(nearPatrol()) return takePatrol();
     const id=nearestRide(),other=nearDriver(id);
     if(other) return previewRide(-1,other);
     if(id>=0) return boardRide(id);
@@ -634,7 +812,7 @@ function enterCar(){
 
 const down=(...keys)=>keys.some(k=>held.has(k));
 window.addEventListener("keydown",e=>{
-  if(!game || panel.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(!game || tunnelTrip || collapseTime || panel.open || e.ctrlKey || e.metaKey || e.altKey) return;
   const code=e.key.toLowerCase();
   if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(code)) e.preventDefault();
   held.add(code);
@@ -646,6 +824,7 @@ window.addEventListener("keydown",e=>{
   if(trial && !["f","t","v"].includes(code)) return;
   if(code==="b") cityActions();
   if(code==="m") showMap();
+  if(code==="g") vehicleMap();
   if(code==="j") missions();
   if(code==="f") enterCar();
   if(code==="e") interact();
@@ -655,17 +834,22 @@ window.addEventListener("keydown",e=>{
   if(code===" ") jump();
 });
 window.addEventListener("keyup",e=>held.delete(e.key.toLowerCase()));
-window.addEventListener("blur",()=>{if(game && !panel.open) pause()});
+window.addEventListener("blur",()=>{if(game && !tunnelTrip && !panel.open) pause()});
 window.addEventListener("pagehide",save);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden && game && !panel.open) pause();
 });
 
 function hit(){
+  if(inLine()) return pushShopper();
   if(!game.driving && strikeTime<=0) strikeTime=.46;
 }
 function jump(){
-  if(!game.driving && vertical===0 && (room || onLand(game.x,game.z,.35))) vertical=!room && nearFence()?8.6:5;
+  if(game.driving || vertical!==0 || !room && !onLand(game.x,game.z,.35)) return;
+  const climb=!room && nearFence(),cost=climb?18:9;
+  if(game.stamina<cost) return notify("Reprends ton souffle");
+  effort(cost);
+  vertical=climb?8.6:5;
 }
 function moveStick(x,y){
   const length=Math.hypot(x,y);
@@ -772,7 +956,7 @@ function dispatch(){
     const d=distance(pos(),{x,z});
     if(d>32 && (!p || d<p.d)) p={x,z,d};
   }
-  patrolCar ??= car("#edf1fa",true);
+  patrolCar ??= patrolModel();
   patrolOfficer ??= person(0,"#294364",true);
   patrolCar.scale.y=1;
   patrolOfficer.rotation.x=0;
@@ -894,9 +1078,9 @@ function police(dt,t){
     return;
   }
   if(!cop.wrecked) cop.mesh.userData.flash.forEach((m,i)=>m.color.set(Math.floor(t*8)%2===i?0xffffff:i?0x006aff:0xff0022));
-  if(!game.driving && !foot && seen && d<11){
+  if(!game.driving && !foot && seen && d<5.3){
     cop.exitTime+=dt;
-    if(cop.exitTime>=.85) leavePatrol(cop);
+    if(cop.exitTime>=2.4) leavePatrol(cop);
   } else {
     cop.exitTime=0;
     const goal=cop.lastSeen;
@@ -939,8 +1123,10 @@ function walk(dt,forward,turn){
   actor.angle-=steer*dt*2.35;
   if(!cameraDrag && (steer || forward || lookDelay<=0)) centerCamera(actor.angle,dt);
   const swimming=!room && !onLand(actor.x,actor.z,.35);
-  const running=!room && !swimming && (down("shift") || Math.hypot(stick.x,stick.y)>.82) && game.energy>2 && game.food>2;
-  const pace=running?7.5:room?2.9:3.6;
+  const running=forward && !room && !swimming && !game.windDown && (down("shift") || Math.hypot(stick.x,stick.y)>.82) && game.energy>2 && game.food>2;
+  const pace=running?7.5:room?2.9:swimming?(game.windDown?1.4:2.6):game.energy<10?2.9:3.6;
+  const recovery=(game.food<20 || game.energy<20?5:10)*(forward ? .55 : 1);
+  effort(dt*(running?7:forward && swimming?4:vertical>0?0:-recovery));
   if(forward){
     const x=wrap(actor.x-Math.sin(actor.angle)*pace*dt*forward);
     const z=wrap(actor.z-Math.cos(actor.angle)*pace*dt*forward);
@@ -948,8 +1134,24 @@ function walk(dt,forward,turn){
       !rides.some(r=>!r.pos.stored && distance({x,z},r.pos)<r.radius-.25) && passFence(actor,x,z);
     if(free(x,actor.z)) actor.x=x;
     if(free(actor.x,z)) actor.z=z;
+    if(forward>0 && !room && !game.heat){
+      const door=nearDoor();
+      const push=door && !door.ruin && Math.abs(actor.x-door.x)<1.17 &&
+        (actor.z-door.z)*door.side<.68 && Math.cos(actor.angle)*door.side>.48;
+      const garage=atGarage() && actor.z<garagePoint().z-1.1 && Math.cos(actor.angle)>.48;
+      if(garage || push && !fires.some(f=>doors[f.id]===door)){
+        held.clear();
+        releaseTouches();
+        return interact();
+      }
+    }
+    if(room && actor.z>room.half-.92 && Math.abs(actor.x)<1.12 && !actor.cart?.length){
+      held.clear();
+      releaseTouches();
+      return exitRoom();
+    }
     phase+=dt*(running?12:8);
-    if(running) game.energy=Math.max(0,game.energy-dt*.64);
+    game.energy=Math.max(0,game.energy-dt*(swimming ? .09 : .018));
   }
   const before=strikeTime;
   strikeTime=Math.max(0,strikeTime-dt);
@@ -963,10 +1165,48 @@ function walk(dt,forward,turn){
   player.position.z=actor.z;
   player.rotation.y=actor.angle;
 }
+let collapseTime=0;
+function exhaustion(dt){
+  if(!collapseTime){
+    held.clear();releaseTouches();
+    speed=vertical=viewMode=0;
+    $("hud").inert=true;
+    notify("Épuisement · Transfert à l’hôpital");
+    if(game.driving){
+      const v=transport();
+      if(v.y>0 || v.landing){
+        Object.assign(v,{x:currentVehicle().x,z:currentVehicle().z,y:0,angle:0});
+        delete v.landing;delete v.fallSpeed;
+      }
+      Object.assign(game,crashExit(v),{driving:false});
+      player.position.set(game.x,footHeight(game),game.z);
+    }
+  }
+  collapseTime+=dt;
+  const fall=Math.min(1,collapseTime/.84);
+  player.rotation.z=1.48*fall*fall;
+  player.position.y=(room ? .03 : footHeight(game))+.17*fall;
+  $("world").style.opacity=clamp((1.85-collapseTime)*2,0,1);
+  if(collapseTime<1.85) return;
+  collapseTime=0;
+  $("hud").inert=false;
+  $("world").style.opacity="";
+  player.rotation.z=0;
+  if(room){
+    delete game.inside.cart;
+    exitRoom();
+  }
+  if(game.heat) endChase(false);
+  rest(4,true);
+  Object.assign(game,{x:hospital.x,z:hospital.z+2});
+  enterRoom(doors.findIndex(d=>d.type===hospital.type));
+  notify("Dr Morel · Après 4 h de repos, ton énergie est à 100 %");
+}
 function step(dt,t){
   if(trial) return aimTrial(dt);
   collisionDelay-=dt; lookDelay-=dt;
   advanceTime(dt*1.45);
+  if(collapseTime || game.energy<=0 && !(game.driving && transport().wreck)) return exhaustion(dt);
   if(room) queueStep(dt);
   else {
     animateCity(dt,pos());
@@ -978,7 +1218,10 @@ function step(dt,t){
   const forward=(down("z","w","arrowup")-down("s","arrowdown")) ||
     (game.driving ? pressing("gas")-pressing("reverse") : -stick.y);
   const turn=(down("d","arrowright")-down("q","a","arrowleft")) || stick.x;
-  if(game.driving) drive(dt,forward,turn); else walk(dt,forward,turn);
+  if(game.driving){
+    effort(-dt*12);
+    drive(dt,forward,turn);
+  } else walk(dt,forward,turn);
   police(dt,t);
   if(route && distance(pos(),route)<(game.driving?8:4)) route=null;
 }
@@ -988,7 +1231,14 @@ function updateHud(){
   $("money").textContent=game.cash+" €";
   $("food").value=game.food;
   $("energy").value=game.energy;
+  $("stamina").value=game.stamina;
+  const condition=game.windDown?"Essoufflé":game.energy<15?"Sommeil urgent":game.food<20?"Faim":game.awake>960?"Fatigue":game.digest>0?"Digestion":"";
+  $("condition").textContent=condition;
+  $("breath").hidden=!condition && game.stamina>=99.9;
   $("wanted").textContent=game.heat?"Police "+"★".repeat(game.heat)+(caught?" · Arrestation "+Math.ceil(3-caught)+" s":game.escape?" · Hors de vue "+Math.ceil(6-game.escape)+" s":" · Sème la patrouille"):"";
+  const cart=game.inside?.cart;
+  $("cart").hidden=!cart?.length;
+  if(cart?.length) $("cart").textContent="Panier · "+cart.length+" · "+cartTotal()+" €";
   $("viewKey").hidden=!game.driving;
   $("fireKey").hidden=!isTank() && (room!==null || game.driving || game.weapon==null);
   const impacts=game.driving && currentVehicle().model===plane
@@ -997,7 +1247,7 @@ function updateHud(){
   const dest=destination(),m=game.mission;
   let task=touchMode?"Missions":"J · Choisir une mission";
   if(dest){
-    task=(dest.name || rides.find(r=>r.pos===dest)?.name || "Repère")+" · "+Math.round(distance(pos(),dest))+" m";
+    task=(dest.name || rides.find(r=>r.pos===dest)?.name || "Repère")+" · "+formatDistance(dest);
     if(!route && m) task=jobs[m.id].steps[m.step][1]+"<small>"+task+"</small>";
   }
   if(trial) task="Stand de tir · "+targets.filter(t=>!t.visible).length+" / 3";
@@ -1006,20 +1256,24 @@ function updateHud(){
   const flying=airControl();
   let use="";
   if(room) use=roomHint();
-  else if(flying) use=transport().landing?"Pilotage manuel":"Piste auto";
+  else if(flying || flightDestination()) use=transport().landing?"Pilotage manuel":"Piste auto";
   else if(i>=0 && i===target() && (!game.driving || Math.abs(speed)<2)) use=places[i].name;
-  else if(atGarage() && (!game.driving || Math.abs(speed)<2)) use="Garage de la maison";
+  else if(atGarage() && (!game.driving || Math.abs(speed)<2)) use=game.driving?"Garage de la maison":"Entrer au garage";
   else if(game.driving && nearPump() && Math.abs(speed)<2) use="Carburant";
+  else if(game.driving && currentVehicle().tool && Math.abs(speed)<2) use=(transport().raised?"Baisser ":"Lever ")+currentVehicle().tool;
+  else if(game.driving && currentVehicle().capacity && Math.abs(speed)<2) use="Chargement";
+  else if(nearPlot()) use="Construire une maison";
   else if(door) use=door.ruin?"En reconstruction":"Entrer · "+door.name;
   else if(!game.driving && nearParcel()>=0) use="Objet dans la rue";
   else if(!game.driving && (i===9 || i===11)) use=places[i].name;
   const other=!game.driving && !room && nearDriver(ride);
   if(trial || game.driving && transport().fallSpeed) use="";
   const board=game.driving && transport().wreck?"":trial?"Fin de l’essai":game.driving?(Math.abs(speed)<2 && !flying?"Descendre":""):
-    other?(other.forced>0?"Expulser et monter":"Voir la voiture"):ride<0?"":ride===0?"Conduire":(watchingGuard(ride)?"Voir · ":"Monter · ")+rides[ride].name;
+    nearPatrol()?"Voler la voiture de police":other?(other.forced>0?"Expulser et monter":"Voir la voiture"):ride<0?"":ride===0?"Conduire":(watchingGuard(ride)?"Voir · ":"Monter · ")+rides[ride].name;
   drawMap($("mini"),false);
   const climb=!game.driving && !room && nearFence();
   if(touchMode){
+    $("hit").lastChild.textContent=inLine()?"Pousser":"Frapper";
     $("jump").lastChild.textContent=climb?"Grimper":"Sauter";
     $("foot").hidden=game.driving;
     $("pedals").hidden=!game.driving;
@@ -1039,20 +1293,23 @@ function updateHud(){
 function frame(now){
   requestAnimationFrame(frame);
   if(panel.open) return;
+  if(tunnelTrip && renderTunnel(now)) return;
   const elapsed=clamp((now-previous)/1000,0,.15);
   previous=now;
   for(let dt=elapsed;dt>0;dt-=1/60) step(Math.min(dt,1/60),now/1000);
   player.visible=!game.driving;
+  slideDoor();
+  animateGarages(elapsed);
   if(!room) renderVehicles(now*.001);
   const dest=destination();
   beacon.visible=!!dest;
   if(dest) beacon.position.set(dest.x,2.4+.22*Math.sin(now*.004),dest.z);
   cameraView();
   daylight(game.minutes,pos());
-  if(room) room.windowMat.color.setScalar(.08+.92*sky.uniforms.day.value);
+  if(room?.windowMat) room.windowMat.color.setScalar(.08+.92*sky.uniforms.day.value);
   soundFrame();
   hudElapsed+=elapsed;saveElapsed+=elapsed;
   if(hudElapsed>.08 || !elapsed){updateHud();hudElapsed=0}
   if(saveElapsed>4){save();saveElapsed=0}
-  renderer.render(room?room.interior:scene,camera);
+  drawWorld(room?room.interior:scene);
 }
