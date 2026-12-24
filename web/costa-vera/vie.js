@@ -138,12 +138,18 @@ function initLife(){
   game.decor ??={};
   game.kits ??=0;
   game.houses ??={};
+  game.plans ??={};
+  game.family ??={stage:0,children:[],pets:{},moments:0};
+  game.family.supplies ??={};
   for(const island of islands) setHouse(island,!!game.houses[island.name]);
+  for(const d of garages) if(!d.vacant) updateFacade(d);
   game.baskets ??=0;
   game.drinks ??=0;
   game.meals ??=0;
   game.fruit ??=0;
   game.pantry ??=0;
+  game.fridge ??={};
+  game.islandStores ??={};
   game.wrappers ??=0;
   game.looted ??={};
   game.access ??=[];

@@ -9,6 +9,7 @@ const wrap=value=>value-worldSize*Math.floor(value/worldSize+.5);
 const doors=[], bins=[],parks=[];
 const iku={name:"IKU",type:"Mobilier",x:112,z:119,color:"#04796f"};
 const hospital={name:"Hôpital des Palmes",type:"Hôpital",x:-112,z:183,color:"#16868a"};
+const petShop={name:"Animalerie Moustache",type:"Animalerie",x:176,z:87,color:"#167666"};
 const places = [
   {name:"Bungalow des Palmes", type:"Résidence", x:144, z:87, color:"#62d8bd"},
   {name:"Loft des Docks", type:"Résidence", x:-80, z:23, color:"#ca7757"},
@@ -45,7 +46,7 @@ const places = [
   iku,
   {name:"Roc BTP Est",type:"BTP",x:144,z:-137,color:"#b9571d"},
   {name:"Roc BTP Ouest",type:"BTP",x:-176,z:119,color:"#b9571d"},
-  hospital
+  hospital,petShop
 ];
 const profiles = [
   {name:"Nico", shirt:"#14736f", skin:"#bc7b55"},
@@ -233,33 +234,65 @@ function daylight(minutes,pos) {
   sea.bumpMap.offset.y = minutes*.005;
 }
 
+const shopSigns=new Map();
+function enamel(name,color,script=false){
+  const key=name+color+script;
+  if(shopSigns.has(key)) return shopSigns.get(key);
+  const canvas=document.createElement("canvas");
+  canvas.width=768;canvas.height=128;
+  const c=canvas.getContext("2d");
+  c.fillStyle=color;c.fillRect(0,0,768,128);
+  const varnish=c.createLinearGradient(0,0,0,128);
+  varnish.addColorStop(0,"#ffffff40");
+  varnish.addColorStop(.24,"#0a1d3650");
+  varnish.addColorStop(1,"#081729bc");
+  c.fillStyle=varnish;c.fillRect(0,0,768,128);
+  c.lineWidth=3;c.strokeStyle="#f1ca86";c.strokeRect(7,7,754,114);
+  for(const x of [38,730]){
+    c.save();c.translate(x,64);c.scale(1,1.8);c.rotate(pi/4);
+    c.fillStyle="#ffd994";c.fillRect(-6,-6,12,12);
+    c.restore();
+  }
+  c.font=script?'italic bold 86px "Brush Script MT", "Segoe Script", Georgia, serif':'bold 74px "Trebuchet MS", Arial, sans-serif';
+  c.textAlign="center";c.textBaseline="middle";
+  const label=script?name:name.toUpperCase();
+  const metrics=c.measureText(label);
+  const y=64+(metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2;
+  c.fillStyle="#09172f";c.fillText(label,385,y+5,642);
+  c.fillStyle="#cd9241";c.fillText(label,384,y+2,642);
+  c.fillStyle="#fffae5";c.fillText(label,384,y,642);
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+  const signMaterial=new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0xaaaaaa,roughness:.43});
+  shopSigns.set(key,signMaterial);
+  return signMaterial;
+}
+const lettering=new Map();
+const ivoryLetters=new T.MeshStandardMaterial({color:0xfff0cc,emissive:0xc2a674,roughness:.36,flatShading:true});
+function reliefBoard(parent,name,color,x,y,z,w,h,d){
+  const [aspect,positions,indices]=reliefSigns[name];
+  if(!lettering.has(name)){
+    const bytes=data=>Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer;
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute("position",new T.BufferAttribute(new Int16Array(bytes(positions)),3,true));
+    geometry.setIndex(new T.BufferAttribute(new Uint16Array(bytes(indices)),1));
+    geometry.computeVertexNormals();
+    lettering.set(name,geometry);
+  }
+  const board=box(parent,enamel("",color),x,y,z,w,h,d);
+  const width=clamp(.72*aspect*h/w,.49,.82);
+  part(board,lettering.get(name),ivoryLetters,0,0,.62,width/2,.36,.13);
+}
 function sign(parent,place) {
-  const map = texture(512,(c,n)=>{
-    c.fillStyle = place.color;
-    c.fillRect(0,0,n,n);
-    c.fillStyle = "white";
-    c.textAlign = "center";
-    c.font = "bold 62px Arial";
-    c.scale(1,5);
-    c.fillText(place.name.toUpperCase(),256,74,470);
-  });
-  box(parent,new T.MeshBasicMaterial({map}),0,3.8,7.27,8.5,1.45,.32);
+  if(reliefSigns[place.name]) return reliefBoard(parent,place.name,place.color,0,3.8,7.27,8.5,1.45,.32);
+  box(parent,enamel(place.name,place.color),0,3.8,7.27,8.5,1.45,.32);
 }
 
 const upperWalls=new Map();
-const shopSigns=new Map();
 function shopFront(g,door,kind,named){
   const tone=["#bc4e35","#33745b","#3a5774"][kind];
   if(!named){
-    if(!shopSigns.has(door.name)){
-      const map=texture(256,c=>{
-        c.fillStyle=tone;c.fillRect(0,0,256,256);
-        c.textAlign="center";c.font="bold 26px Arial";c.fillStyle="#fff6d8";
-        c.scale(1,7);c.fillText(door.name.toUpperCase(),128,27,236);
-      });
-      shopSigns.set(door.name,new T.MeshBasicMaterial({map}));
-    }
-    box(g,shopSigns.get(door.name),0,3.75,7.23,7.8,.99,.14);
+    box(g,enamel(door.name,tone,kind===0),0,3.75,7.23,7.8,.99,.14);
   }
   for(const s of [-1,1]){
     for(const dx of [1.73,4.38,6.99]) box(g,"#223b3b",s*dx,1.56,7.11,.08,3,.13);
@@ -369,6 +402,7 @@ function building(root,x,z,place,facades,shops) {
   }
   if(place===places[0] || place?.island){
     const roof = part(g,new T.ConeGeometry(1,1,4),"#945542",0,5.35,0,11.8,2.4,10.8);
+    door.roof=roof.geometry;
     roof.rotation.y=pi/4;
     for(const dx of [-7,7]) box(g,"#fff8ed",dx,2,7.7,.32,4,.32);
   }
@@ -518,10 +552,11 @@ function city(atlas,storeImage) {
       for(const s of [-1,1]){
         palm(root,x+s*24,z+s*10,6+(x+z+320)%5,leaf);
         palm(root,x-s*8,z+s*24,7,leaf);
-        box(root,"#424854",x+s*24,3,z-s*12,.14,6,.14);
-        box(root,"#424854",x+s*25.55,6,z-s*12,3.2,.15,.19);
-        box(root,lights,x+s*27,5.9,z-s*12,1.1,.11,.46);
-        lampLight(root,x+s*27,z-s*12);
+        const lampZ=x===outer && z===64 && s===1?68:z-s*12;
+        box(root,"#424854",x+s*24,3,lampZ,.14,6,.14);
+        box(root,"#424854",x+s*25.55,6,lampZ,3.2,.15,.19);
+        box(root,lights,x+s*27,5.9,lampZ,1.1,.11,.46);
+        lampLight(root,x+s*27,lampZ);
       }
     }
   }

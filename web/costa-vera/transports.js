@@ -146,7 +146,7 @@ function marina(root,p){
   for(const angle of [0,pi]){
     const face=group(gate);
     face.rotation.y=angle;
-    sign(face,{name:p.name,color:p.color});
+    sign(face,p);
     const board=face.children.at(-1);
     board.position.set(0,4,.11);
     board.scale.set(8.5,1.3,.19);
@@ -213,13 +213,13 @@ function boat(){
 
 const rides=[
   {name:"Voiture",letter:"V",view:8,height:1.17,radius:1.9},
-  {name:"Camion",letter:"C",model:truck,capacity:8,x:-82,z:156,angle:pi/2,view:12,height:2.5,radius:2.3,max:39},
+  {name:"Camion",letter:"C",model:truck,capacity:25,x:-82,z:156,angle:pi/2,view:12,height:2.5,radius:2.3,max:39},
   {name:"Char",letter:"T",model:tank,x:48,z:-112,angle:pi,view:11,height:1.9,radius:2.4,max:24},
   {name:"Avion Est",letter:"A",model:plane,x:340,z:-55,angle:0,view:21,height:2.1,radius:3,max:160},
   {name:"Avion Ouest",letter:"A",model:plane,x:-340,z:-55,angle:0,view:21,height:2.1,radius:3,max:160},
   {name:"Bateau Est",letter:"B",model:boat,x:309,z:216,angle:-pi/2,view:13,height:1.8,radius:2,max:43},
   {name:"Bateau Ouest",letter:"B",model:boat,x:-309,z:100,angle:pi/2,view:13,height:1.8,radius:2,max:43},
-  {name:"Poids lourd",letter:"C",model:truck,capacity:12,x:202,z:-156,angle:pi/2,view:12,height:2.5,radius:2.3,max:39},
+  {name:"Poids lourd",letter:"C",model:truck,capacity:25,x:202,z:-156,angle:pi/2,view:12,height:2.5,radius:2.3,max:39},
   {name:"Blindé",letter:"T",model:tank,x:-144,z:-16,angle:pi,view:11,height:1.9,radius:2.4,max:24}
 ];
 const currentVehicle=()=>rides[game.ride];
@@ -425,14 +425,13 @@ function retrieveRide(id){
 }
 function homeGarage(){
   const home=garageHome();
+  if(game.driving && Math.abs(speed)<2 && atGarage()) deliverCargo(home);
   const count=rides.filter(r=>r.pos.stored).length;
   menu("Garage de la maison",`<p>${home.name} · ${count} véhicule(s) rangé(s)</p>
     <p>Rapatrie gratuitement tes véhicules. Les bateaux repartent du quai et les avions de leur piste.</p>`);
   if(!game.driving && !room) action("Entrer dans le garage",()=>{dismiss();enterGarage()}).disabled=!!game.heat;
   if(!game.driving || ![boat,plane].includes(currentVehicle().model)){
-    const exits=home.island?[garages.find(d=>d.index===game.home)]:garages.filter(d=>d.island && !d.vacant);
-    for(const d of exits) action("Tunnel secret · "+(d.island?d.name:"Ville"),()=>crossTunnel(d),
-      "Route sous-marine · 2 s").disabled=!!travelStop();
+    action("Tunnel · GPS",()=>{route=home.island?.gate || cityGate;dismiss()},home.island?"Retour en ville":"À côté du pont Est");
   }
   if(game.driving){
     action("Ranger · "+currentVehicle().name,()=>storeRide(game.ride),"À l’arrêt uniquement",true)

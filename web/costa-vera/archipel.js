@@ -25,11 +25,36 @@ function airstrip(g){
   box(g,redLamp,36,13.21,104,.58,.7,.58);
   solid(g.position.x+36,g.position.z+104,8,8,13);
 }
+function gardenShed(root,island){
+  const x=island.x-11,z=island.z-10;
+  island.shed={x,z:z+3.1};
+  const g=group(root,x,0,z);
+  g.userData.door=island.door;
+  box(g,"#79513c",0,1.44,0,4.7,2.8,3.8);
+  for(let i=-5;i<=5;i++) box(g,i%2?"#b47a4e":"#c88a5b",i*.41,1.41,1.93,.389,2.72,.11);
+  for(const s of [-1,1]){
+    box(g,"#193f45",s*1.22,3.04,0,2.85,.22,4.45).rotation.z=-s*.29;
+    box(g,"#285450",s*.55,1.17,2.03,1.07,2.2,.12);
+    box(g,metal,s*.14,1.17,2.13,.05,.33,.06);
+    box(g,"#f2d794",s*1.68,1.68,2,.75,.74,.1);
+    box(g,"#503f39",s*1.68,1.68,2.06,.06,.74,.04);
+    box(g,"#576e32",s*2.35,.49,0,.54,.93,4.7);
+    for(let i=0;i<5;i++) oval(g,"#387453",s*2.48,.9,i-2,.66,.68,.79);
+  }
+  reliefBoard(g,"Cabanon","#164d43",0,2.55,2.09,2.45,.46,.12);
+  box(g,lights,0,2.84,2.12,2.52,.045,.14);
+  box(g,"#c28e63",0,.074,3.62,1.75,.035,3.38);
+  solid(x,z,4.9,4.15,3.4);
+  island.shed.wall=obstacles.at(-1);
+}
 function buildIslands(root,facades,shops){
   const disc=new T.CylinderGeometry(1,1,1,56);
+  buildGate(root,cityGate);
   for(const island of islands){
     const {x,z,radius,name,color}=island;
     const g=group(root,x,0,z);
+    island.gate={x,z:z+42,name};
+    buildGate(root,island.gate,true);
     part(g,disc,"#48c1b6",0,-1.23,0,radius+6,.16,radius+6);
     part(g,disc,"#efcc8d",0,-.7,0,radius,1.4,radius);
     part(g,disc,"#799855",0,0,0,radius-12,.11,radius-12);
@@ -41,7 +66,8 @@ function buildIslands(root,facades,shops){
       palm(root,x+dx,z+dz,5+i%6,leafGeometry);
       oval(g,i%2?"#83964b":"#738763",dx+2,.45,dz,2.4,1.56,2.5);
     }
-    box(g,"#d4b481",0,.067,(radius+10)/2,4,.03,radius-10);
+    box(g,"#666965",0,.067,23,11,.03,26);
+    box(g,"#d4b481",0,.067,(radius+49)/2,4,.03,radius-49);
     box(g,"#616669",4.3,.069,14,5.1,.035,14);
     for(const s of [-1,1]) for(const u of [-1,1]){
       box(g,"#aa773b",s*9,.74,u*9, .18,1.48,.18);
@@ -55,12 +81,14 @@ function buildIslands(root,facades,shops){
     building(root,x,z,{name,type:"Résidence",color,island:true},facades,shops);
     island.door=doors.at(-1);
     island.door.island=island;
+    gardenShed(root,island);
   }
 }
 function setHouse(island,built){
   const d=island.door;
   d.vacant=island.post.visible=!built;
   d.wall.height=built?d.height:0;
+  island.shed.wall.height=built?3.4:0;
   const hidden=new T.Matrix4().makeScale(0,0,0);
   for(const {instances,i,matrix} of d.parts){
     instances.setMatrixAt(i,built?matrix:hidden);
@@ -100,10 +128,72 @@ function buildTunnel(){
   batch(road,sea);
   return sea;
 }
+const cityGate={x:300,z:52,name:"Tunnel des îles"};
+function tunnelJunction(root){
+  const blue="#10526a",aqua=new T.MeshBasicMaterial({color:0x6cf8dc});
+  box(root,"#3d4b58",294,.013,51,19.8,.034,24);
+  for(const z of [40,64]){
+    box(root,metal,295,2.1,z,.17,4.2,.17);
+    box(root,enamel("Îles  →",blue),295,4.15,z,5.7,1.26,.19).rotation.y=-pi/2;
+  }
+  // Follow the turn from the eastbound lane.
+  for(let i=0;i<10;i++){
+    const a=pi*i/18;
+    const x=278+11*Math.sin(a),z=45-11*Math.cos(a);
+    box(root,aqua,x,.059,z,1.3,.018,.23).rotation.y=-a;
+  }
+  for(const z of [44,60]) box(root,aqua,294,.062,z,6,.02,.22);
+  for(const x of [284,288,292]){
+    for(const s of [-1,1]) box(root,aqua,x,.067,52+s*.84,2.42,.02,.42).rotation.y=s*.8;
+  }
+}
+function buildGate(parent,gate,island){
+  const g=group(parent,gate.x,0,gate.z);
+  g.rotation.y=island?pi: -pi/2;
+  const teal="#12626c",stone="#ded8bd";
+  const side=island?5.45:9.45;
+  if(island) box(g,"#414b53",0,.055,2,12,.08,18);
+  else tunnelJunction(parent);
+  for(const s of [-1,1]){
+    box(g,stone,s*side,3,0,.92,6,9);
+    box(g,teal,s*side,3,4.52,.68,5.98,.12);
+    box(g,lights,s*(side-.47),2.1,0,.065,.14,9);
+    if(island) box(g,"#ffbf57",s*4.68,.105,2,.14,.02,18);
+    for(let i=0;i<4;i++) box(g,lights,s*3,5.19,3-i*2,.24,.1,1.52);
+    if(island) for(let i=0;i<3;i++) box(g,"#fbf2cc",s*.43,.105,5.6+i*2.15,.22,.02,1.4).rotation.y=s*.75;
+    solid(gate.x+(island?s*side:0),gate.z+(island?0:s*side),island?.92:9,island?9:.92,6);
+  }
+  box(g,stone,0,5.84,0,side*2+1,1.2,9.3);
+  box(g,enamel(island?"Tunnel · Ville":"Tunnel des îles",teal),0,5.97,4.69,island?9.52:14,1.43,.2);
+  for(let i=0;i<4;i++) box(g,lights,0,5.22,3-i*2,side*2-1,.07,.17);
+}
+function nearbyGate(){
+  if(room || game.driving && [boat,plane].includes(currentVehicle().model)) return;
+  const p=pos();
+  if(p.x>=265 && p.x<=304 && (Math.abs(p.z-32)<7 || p.x>=282 && p.z>24 && p.z<69)) return cityGate;
+  return islands.find(i=>Math.abs(p.x-i.gate.x)<4.9 && Math.abs(p.z-i.gate.z)<8)?.gate;
+}
+function gateMenu(gate){
+  if(game.heat) return notify("Termine la poursuite avant de prendre le tunnel");
+  speed=0;
+  if(gate!==cityGate) return crossTunnel(cityGate);
+  menu("Tunnel des îles","<p>Choisis ta destination · Traversée gratuite en 2 s</p>");
+  for(const p of [...islands].sort((a,b)=>a.door.vacant-b.door.vacant)){
+    action(p.name,()=>crossTunnel(p.gate),p.door.vacant?"Terrain libre":"Ma maison");
+  }
+  action("Retour",dismiss);
+}
 function crossTunnel(dest){
-  if(travelStop() || dest.vacant) return;
-  const exit=garageExit(game.driving?currentVehicle():{radius:.42},dest);
-  if(!exit) return notify("Sortie encombrée · Libère une place");
+  if(travelStop()) return;
+  const radius=game.driving?currentVehicle().radius:.42;
+  let exit;
+  for(const gap of [13,17,21,25]){
+    const p=dest===cityGate?{x:297-gap,z:29,angle:pi/2}:{x:dest.x+4.3,z:dest.z-gap,angle:0};
+    if(blocked(p.x,p.z,radius) || rides.some(r=>!r.pos.stored && distance(r.pos,p)<radius+r.radius+1) ||
+       traffic.some(a=>!a.taken && distance(a.mesh.position,p)<radius+3)) continue;
+    exit=p;break;
+  }
+  if(!exit) return notify("Sortie encombrée · Réessaie dans un instant");
   tunnelScene ??=buildTunnel();
   if(room) exitRoom();
   dismiss();
@@ -140,20 +230,21 @@ function nearPlot(){
   return !room && !game.driving && islands.find(p=>p.door.vacant && distance(game,p.post.position)<5);
 }
 function supplyMenu(){
-  menu("Roc BTP","<p>Un kit fournit le bois, les fondations et le toit d’une maison. Livraison sur l’île incluse.</p><p>"+game.kits+" kit(s) · "+game.cash+" €</p>");
+  menu("Roc BTP","<p>Utilise un kit pour construire une maison, une extension ou un étage.</p><p>"+game.kits+" kit(s) · "+game.cash+" €</p>");
   action("Acheter un kit · 240 €",()=>{
     if(game.cash<240) return;
     game.cash-=240;game.kits++;save();supplyMenu();
-  },"Un kit par terrain",true).disabled=game.cash<240 || game.kits>=islands.filter(p=>p.door.vacant).length;
+  },"Un kit par construction",true).disabled=game.cash<240;
   for(const p of islands) action(p.name,()=>{route=p;dismiss();exitRoom()},p.door.vacant?"Terrain libre · GPS":"Maison · GPS");
   action("Retour",dismiss);
 }
 function buildMenu(p){
-  menu(p.name,"<p>Construis ta résidence avec tes meubles IKU, un garage et un passage sous-marin vers la ville.</p>");
+  menu(p.name,"<p>Construis une résidence avec garage et cabanon. Tu pourras ensuite modifier son plan et ajouter un étage.</p>");
   action("Construire la maison",()=>{
     if(!game.kits || !p.door.vacant) return;
     game.kits--;game.houses[p.name]=true;
     setHouse(p,true);
+    updateFacade(p.door);
     game.x=p.x;game.z=p.z+9;game.angle=yaw=0;
     dismiss();save();notify("Maison construite · Bienvenue chez toi");
   },game.kits?"Utiliser un kit":"Kit disponible chez Roc BTP",true).disabled=!game.kits;
@@ -235,7 +326,7 @@ function constructionVehicle(excavator){
     box(g,yellow,0,1.94,-2.34,2.45,2.44,2.37);
     box(g,windows,0,2.37,-2.43,2.49,1.02,2.27);
     box(g,dark,0,1.22,-3.55,1.64,.62,.08);
-    g.userData.load=group(tool,0,.255,-3.22);
+    g.userData.load=group(tool,0,.255,-3.46);
     box(tool,yellow,0,.12,-2.03,2.64,.24,4.12);
     for(const z of [-4.02,0]) box(tool,yellow,0,.82,z,2.61,1.59,.14);
     for(const s of [-1,1]){
@@ -250,10 +341,60 @@ function constructionVehicle(excavator){
   }
   return g;
 }
-const cargoNames={barrel:"Tonneau",crate:"Caisse de chantier",baskets:"Panier",pantry:"Panier",drinks:"Pack de jus",wrappers:"Emballage"};
+const cargoNames={barrel:"Tonneau",crate:"Caisse de chantier",baskets:"Panier",pantry:"Panier",drinks:"Pack de jus",meals:"Plat du jour",fruit:"Fruits frais",wrappers:"Emballage"};
+const foodItems=["baskets","drinks","meals","fruit"];
+function kitchenFor(door){
+  if(!door.island) return game;
+  return game.islandStores[door.name] ??= {pantry:0,fridge:{},shed:{}};
+}
+function deliverCargo(door){
+  const r=currentVehicle();
+  if(!game.driving || !r.capacity || !r.pos.cargo.length || game.heat || door.vacant || !ownsHome(door)) return;
+  if(!door.island && !r.pos.cargo.some(item=>item==="pantry" || foodItems.includes(item))) return;
+  const stock=kitchenFor(door);
+  let food=0,materials=0;
+  r.pos.cargo=r.pos.cargo.filter(item=>{
+    if(item==="baskets" || item==="pantry") stock.pantry++;
+    else if(foodItems.includes(item)) stock.fridge[item]=(stock.fridge[item] || 0)+1;
+    else {
+      if(!door.island) return true;
+      stock.shed[item]=(stock.shed[item] || 0)+1;
+      materials++;
+      return false;
+    }
+    food++;
+    return false;
+  });
+  if(!food && !materials) return;
+  refreshCargo(r);
+  save();
+  notify([food && "Cuisine +"+food,materials && "Cabanon +"+materials,
+    r.pos.cargo.length && "Matériel laissé dans le camion"].filter(Boolean).join(" · "));
+}
+function nearShed(){
+  if(room || game.driving && (!currentVehicle().capacity || Math.abs(speed)>=2)) return;
+  return islands.find(p=>!p.door.vacant && distance(pos(),p.shed)<(game.driving?7:3.5));
+}
+function shedMenu(island){
+  const stock=kitchenFor(island.door).shed;
+  const items=Object.keys(stock).filter(item=>stock[item]);
+  menu("Cabanon · "+island.name,"<p>"+(items.length?"Approche un camion pour recharger le matériel.":"Le cabanon est vide. Livre du matériel au garage de cette île.")+"</p>");
+  for(const item of items){
+    const truck=game.driving?currentVehicle():null;
+    action(cargoNames[item]+" × "+stock[item],()=>{
+      if(truck){
+        truck.pos.cargo.push(item);
+        refreshCargo(truck);
+      } else dropTrash({...island.shed,item});
+      stock[item]--;save();shedMenu(island);
+    },truck?"Recharger le camion":"Sortir dans le jardin").disabled=truck?truck.pos.cargo.length>=truck.capacity:
+      litter.length>=40 || litter.some(m=>distance(m.position,island.shed)<1);
+  }
+  action("Retour",dismiss);
+}
 function cargoModel(parent,item){
   if(item==="drinks") return juicePack(parent,0,0,0);
-  if(item==="baskets" || item==="pantry") return groceries(parent,0,0,0);
+  if(foodItems.includes(item) || item==="pantry") return groceries(parent,0,0,0);
   const g=group(parent);
   if(item==="barrel"){
     part(g,tire,"#dc5824",0,.49,0,.4,.96,.4);
@@ -270,11 +411,16 @@ function cargoModel(parent,item){
 function refreshCargo(r){
   const mount=r.mesh.userData.load;
   if(!mount) return;
+  for(const mesh of mount.children) mesh.dispose?.();
   mount.clear();
+  const load=new T.Group();
+  if(r.pos.cargo.length>15) box(load,"#80613e",0,.665,1.44,2.19,.06,3.54);
   r.pos.cargo.forEach((item,i)=>{
-    const mesh=cargoModel(mount,item);
-    mesh.position.set(i%2 ? .54 : -.54,0,Math.floor(i/2)*1.12);
+    const mesh=cargoModel(load,item);
+    mesh.scale.setScalar(.62);
+    mesh.position.set((i%3-1)*.73,i<15?0:.7,Math.floor(i%15/3)*.72);
   });
+  batch(load,mount);
 }
 function unloadPoint(v){
   for(const a of [0,.28,-.28,.58,-.58,1.2,-1.2]){
@@ -292,6 +438,11 @@ function cargoMenu(){
   function finish(){
     refreshCargo(r);
     save();cargoMenu();
+  }
+  for(const item of foodItems) if(game[item]){
+    action("Charger · "+cargoNames[item],()=>{
+      game[item]--;items.push(item);finish();
+    },"Sur toi · "+game[item]).disabled=items.length>=r.capacity;
   }
   for(const mesh of litter){
     if(distance(mesh.position,v)>7 || fenceCrossing(v,mesh.position.x,mesh.position.z)) continue;
@@ -341,7 +492,7 @@ function siteMachine(kind){
   if(flat){
     box(g,"#bb8243",0,1.24,1.2,2.72,.24,4.7);
     for(const s of [-1,1]) box(g,metal,s*1.33,1.37,1.2,.09,.26,4.7);
-    g.userData.load=group(g,0,1.38,-.46);
+    g.userData.load=group(g,0,1.38,-.33);
   } else if(kind==="roller"){
     part(g,tire,metal,0,.93,-1.81,.94,2.8,.94).rotation.z=pi/2;
     for(const s of [-1,1]) box(g,gold,s*1.46,1.06,-1.16,.18,.39,2.09);
@@ -359,9 +510,9 @@ function siteMachine(kind){
 const patrolRide={name:"Voiture de police",letter:"P",model:patrolModel,police:true,view:8,height:1.17,radius:1.9};
 const fleet=[
   {...patrolRide,x:133,z:66,angle:0},
-  {name:"Camion-benne",capacity:6,letter:"B",model:()=>constructionVehicle(false),tool:"la benne",x:160,z:-144,angle:pi,view:12,height:2.6,radius:2.4,max:36},
+  {name:"Camion-benne",capacity:25,letter:"B",model:()=>constructionVehicle(false),tool:"la benne",x:160,z:-144,angle:pi,view:12,height:2.6,radius:2.4,max:36},
   {name:"Pelleteuse",letter:"P",model:()=>constructionVehicle(true),tool:"le godet",x:-192,z:112,angle:pi,view:13,height:2.7,radius:2.5,max:18},
-  {name:"Camion plateau",letter:"C",capacity:8,model:()=>siteMachine("flat"),x:160,z:-154,angle:0,view:12,height:2.6,radius:2.4,max:41},
+  {name:"Camion plateau",letter:"C",capacity:30,model:()=>siteMachine("flat"),x:160,z:-154,angle:0,view:12,height:2.6,radius:2.4,max:41},
   {name:"Chargeuse",letter:"L",tool:"le godet",model:()=>siteMachine("loader"),x:-192,z:102,angle:0,view:12,height:2.6,radius:2.4,max:24},
   {name:"Rouleau compresseur",letter:"R",model:()=>siteMachine("roller"),x:128,z:-144,angle:pi,view:11,height:2.6,radius:2.4,max:19}
 ];

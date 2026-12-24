@@ -32,15 +32,16 @@ function pendant(g,x,y,z){
   const lamp=new T.PointLight(0xffcb81,5,4);
   lamp.position.set(x,y-.33,z);g.add(lamp);
 }
-function decorateHome(interior,originals){
+function decorateHome(interior,originals,extra,upper){
   const g=new T.Group();
   const cream="#efe1ca";
   for(const s of [-1,1]){
-    box(g,cream,6.81*s,.11,0,.1,.22,13.8);
-    box(g,cream,0,.11,6.81*s,13.8,.22,.1);
-    part(g,tire,"#916e45",s*6.57,3.98,0,.036,12.5,.036).rotation.x=pi/2;
+    const shift=s>0?extra:0;
+    box(g,cream,6.81*s+shift,.11,0,.1,.22,13.8);
+    box(g,cream,extra/2,.11,6.81*s,13.8+extra,.22,.1);
+    part(g,tire,"#916e45",s*6.57+shift,3.98,0,.036,12.5,.036).rotation.x=pi/2;
     for(const z of [-5.3,-1.7,2.1,5.7]) for(let i=0;i<5;i++){
-      box(g,i%2?"#ddc9ae":"#fbefd8",s*(6.55+i%2*.08),2.1,z+i*.122-.23,.11,3.72,.13);
+      box(g,i%2?"#ddc9ae":"#fbefd8",s*(6.55+i%2*.08)+shift,2.1,z+i*.122-.23,.11,3.72,.13);
     }
   }
   for(const x of [-4.94,-3.11]){
@@ -55,8 +56,8 @@ function decorateHome(interior,originals){
     box(g,"#a87142",x,2.9,-6.76,1.56,1.67,.09);
     box(g,new T.MeshBasicMaterial({map:print}),x,2.9,-6.69,1.41,1.52,.07);
   }
-  for(const [x,z,w,d] of [[-4,-3.85,3,3.6],[4,2,2,3.7],[1.35,.8,1.2,1.8],[4,-5.7,4.1,1.6]]){
-    const base=group(interior,x,.01,z);contactShadow(base,w,d);
+  for(const [parent,x,z,w,d] of [[originals.bed,-4,-3.85,3,3.6],[originals.sofa,4,2,2,3.7],[originals.table,1.35,.8,1.2,1.8],[interior,4,-5.7,4.1,1.6]]){
+    const base=group(parent,x,.01,z);contactShadow(base,w,d);
   }
   for(const z of [.72,2,3.28]){
     cushion(originals.sofa,"#347d79",3.9,.63,z,1.57,.28,1.24);
@@ -82,15 +83,17 @@ function decorateHome(interior,originals){
     c.fillStyle="#56332121";for(let i=0;i<n;i+=3)c.fillRect(0,i,n,1);
   });
   box(g,new T.MeshStandardMaterial({map:rug}),.9,.022,1,3.9,.025,4.3);
-  box(g,"#333c42",4,.58,-5.11,1.1,.92,.09);
-  box(g,"#161d25",4,.52,-5.05,.88,.55,.06);
-  box(g,metal,4,.83,-4.99,.92,.061,.05);
-  for(const x of [3.7,4,4.3]) part(g,tire,metal,x,.97,-5.04,.05,.08,.05).rotation.x=pi/2;
-  for(const x of [2.4,5.6]) box(g,lights,x,2.07,-6.28,1.5,.04,.32);
-  box(g,metal,5.43,1.25,-5.86,.94,.045,.71);
-  box(g,"#434e4f",5.43,1.28,-5.86,.78,.024,.57);
-  box(g,metal,5.43,1.54,-6.23,.06,.53,.06);
-  box(g,metal,5.43,1.82,-6.12,.06,.06,.29);
+  if(!upper){
+    box(g,"#333c42",4,.58,-5.11,1.1,.92,.09);
+    box(g,"#161d25",4,.52,-5.05,.88,.55,.06);
+    box(g,metal,4,.83,-4.99,.92,.061,.05);
+    for(const x of [3.7,4,4.3]) part(g,tire,metal,x,.97,-5.04,.05,.08,.05).rotation.x=pi/2;
+    for(const x of [2.4,5.6]) box(g,lights,x,2.07,-6.28,1.5,.04,.32);
+    box(g,metal,5.43,1.25,-5.86,.94,.045,.71);
+    box(g,"#434e4f",5.43,1.28,-5.86,.78,.024,.57);
+    box(g,metal,5.43,1.54,-6.23,.06,.53,.06);
+    box(g,metal,5.43,1.82,-6.12,.06,.06,.29);
+  }
   planter(g,-6.08,0,-.55);planter(g,6,0,-4.1);
   batch(g,interior);
   pendant(interior,1.5,3.68,1.05);
@@ -166,19 +169,38 @@ function furnitureModel(parent,item,x,z){
 function installDecor(interior,walls,originals){
   return collectionIKU.map(item=>{
     const model=furnitureModel(interior,item,item.x,item.z);
+    const pivot=group(interior,item.x,0,item.z);
+    pivot.add(model.g);
+    model.g.position.set(0,0,0);
     model.g.rotation.y=item.angle || 0;
-    if(!originals[item.id]) walls.push({...item,display:model.g});
-    return {...model,item,original:originals[item.id]};
+    const original=originals[item.id];
+    const finishes=[];
+    if(original){
+      pivot.add(original);
+      original.position.set(-item.x,0,-item.z);
+      const shades={bed:["53a7a5"],sofa:["246c70","347d79","35736f"],table:["b1794d"]};
+      original.traverse(m=>{
+        if(!m.isMesh || !shades[item.id].includes(m.material.color.getHexString())) return;
+        m.material=m.material.clone();
+        finishes.push({material:m.material,base:m.material.color.clone()});
+      });
+    }
+    const wall={display:original?pivot:model.g};
+    walls.push(wall);
+    return {...model,item,original,pivot,wall,finishes};
   });
 }
-function applyDecor(){
-  for(const {item,g,original,tint} of room.decor){
-    const color=ownsHome(room.door) && game.decor[item.id];
+function applyDecor(home=room,plan=ownsHome(home.door)?housePlan(home.door):{}){
+  applyPlan(home,plan);
+  for(const {item,g,original,tint,finishes} of home.decor){
+    const color=ownsHome(home.door) && game.decor[item.id];
+    const custom=plan[home.upper?"floor":"ground"]?.[item.id]?.color;
     g.visible=!!color;
     if(original) original.visible=!color;
-    if(color) tint.color.set(color);
+    if(color) tint.color.set(custom || color);
+    for(const {material,base} of finishes) material.color.set(custom || base);
   }
-  if(roomBlocked(game.inside.x,game.inside.z)) Object.assign(game.inside,{x:0,z:3.5});
+  if(home===room && roomBlocked(game.inside.x,game.inside.z)) Object.assign(game.inside,{x:0,z:3.5});
 }
 function furnishingMenu(item){
   const owned=item.id in game.decor;
@@ -205,7 +227,10 @@ function furnishingMenu(item){
 function decorMenu(){
   const shop=room.showroom;
   menu(shop?"IKU · Collection":"Aménager ma maison","<p>"+(shop?"Paiement sur place · Livraison immédiate":"Change la couleur de tes meubles ou range-les gratuitement.")+"<br>Solde "+game.cash+" €</p>");
-  if(!shop) action("Aller chez IKU",()=>{route=iku;dismiss();exitRoom()},"Sortir et activer le GPS");
+  if(!shop){
+    action("Plan de la maison",editHome,"Déplacer, pivoter et construire",true);
+    action("Aller chez IKU",()=>{route=iku;dismiss();exitRoom()},"Sortir et activer le GPS");
+  }
   for(const item of collectionIKU){
     const owned=item.id in game.decor;
     if(shop || owned) action(item.name,()=>furnishingMenu(item),owned?game.decor[item.id]?"Installé":"Rangé":item.price+" €");

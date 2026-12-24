@@ -149,7 +149,8 @@ function controls(){
     "<p>IKU · Choisis tes meubles en magasin. Chez toi, ouvre Actions pour les installer ou les ranger. Roc BTP vend les kits à utiliser sur les terrains des îles. La carte indique les huit îles. À l’arrêt dans un camion, ouvre Actions puis Chargement pour ramasser les objets à proximité ou les déposer.</p>"+
     "<p>Courir, nager et sauter coûtent du souffle. Marche ou arrête-toi pour le récupérer. Les repas rendent de l’énergie progressivement. La faim et plus de 16 h d’éveil accélèrent la fatigue. Au lit, choisis la durée de ton sommeil.</p>"+
     "<p>À 0 % d’énergie, tu es transporté à l’hôpital. Tu peux aussi aller voir le Dr Morel pour te reposer. Seules les patrouilles avec un agent à bord peuvent être volées.</p>"+
-    "<p>Garage · Avance vers le volet GARAGE pour gérer tes véhicules. Construis une maison sur une île pour débloquer le tunnel secret entre tes garages. La traversée prend deux secondes, à pied ou à bord d’un véhicule terrestre. Les trois logements de départ et les maisons des îles sont indestructibles.</p>"+
+    "<p>Tunnel · Près du pont Est, utilise Tunnel des îles ou suis les flèches turquoise jusqu’au portique. Choisis ton île. Le trajet dure deux secondes, à pied ou en véhicule terrestre. Sur l’île, suis la route du garage vers la plage pour revenir en ville.</p>"+
+    "<p>Maison · Dans Actions, ouvre Mes maisons pour choisir ton domicile. Chez toi, Plan de la maison permet de déplacer les meubles, d’agrandir et de construire un étage avec les kits de Roc BTP.</p>"+
     "<p>Ports · Marina Sol accueille le yacht Solstice et le Port des Docks le catamaran Mistral. Les deux quais sont surveillés. Pour ranger un bateau ou un avion, ouvre Actions à l’arrêt.</p>"+
     "<p>Blindé · Le canon et les chenilles peuvent briser les clôtures, les poubelles et les véhicules. Les personnages touchés sont temporairement étourdis.</p>"+
     "<p>Avion · Accélère pour monter. Relâche pour garder ton altitude. Maintiens le frein pour te poser sur terre ou sur l’eau. Choisis une île avec une piste ou un aéroport sur la carte, puis utilise Piste auto. Une seconde pression te rend les commandes. Seuls les avions peuvent endommager les immeubles. Les étages sous le choc restent debout. Chaque nouvel immeuble touché fait tomber ton avion et lui retire 20 % de vie. Au cinquième, il est hors service.</p>"+
@@ -173,7 +174,7 @@ function pause(){
   if(collapseTime) return;
   if(trial) endTrial();
   save();
-  menu("Pause",`<p>${profiles[game.person].name} · Jour ${game.day} · ${places[game.home].name}</p>`);
+  menu("Pause",`<p>${profiles[game.person].name} · Jour ${game.day} · ${residence().name}</p>`);
   action("Reprendre",dismiss,"",true);
   action("Carte",showMap);
   action("Missions",missions);
@@ -196,7 +197,7 @@ function pause(){
       delete transport().fallSpeed;
     }
     game.ride=0;
-    const p=places[game.home];
+    const p=residence();
     Object.assign(game,{x:p.x,z:p.z+2,driving:false});
     if(!game.car.stored) Object.assign(game.car,{x:p.x-2,z:p.z+5,angle:pi/2});
     speed=0; yaw=1.88; vertical=0; player.position.y=.1;
@@ -333,6 +334,7 @@ async function launch(data){
 
 const pos=()=>game.driving?transport():game;
 function advanceTime(minutes,sleeping=false){
+  familyTime(minutes);
   game.minutes+=minutes;
   game.day+=Math.floor(game.minutes/1440);
   game.minutes%=1440;
@@ -424,6 +426,8 @@ function airControl(){
 function interact(){
   if(room) return roomUse();
   if(game.driving && (transport().wreck || transport().fallSpeed)) return;
+  const gate=nearbyGate();
+  if(gate) return gateMenu(gate);
   if(airControl() || flightDestination()){
     return landPlane();
   }
@@ -443,6 +447,8 @@ function interact(){
     return;
   }
   if(atGarage()) return enterGarage();
+  const shed=nearShed();
+  if(shed) return shedMenu(shed);
   if(game.driving && nearPump() && Math.abs(speed)<2) return serviceMenu();
   if(game.driving && currentVehicle().tool && Math.abs(speed)<2){
     transport().raised=!transport().raised;
@@ -475,7 +481,10 @@ function shopMenu(p,stealing=false){
   }
   if(i>=0 && i<3){
     if(game.home!==i){
-      buy("Emménager ici",300,()=>{game.home=i;if(room?.decor) applyDecor()});
+      buy("Emménager ici",300,()=>{
+        game.home=i;delete game.homeIsland;
+        if(room?.decor) enterRoom(game.inside.id,true);
+      });
     }
   } else if(p.type==="Restauration" || p.type==="Épicerie"){
     if(stealing){
@@ -651,6 +660,8 @@ function drawMap(canvas,full,span=mapWidth){
     if(active || !full || span===800 || i<8) marker(p,active?"#6aef96":"#65c3ff",active?10:7,"P");
   });
   for(const p of islands) marker(p,p.door.vacant?"#ffc072":"#7efac9",13,p.door.vacant?"+":"H");
+  marker(cityGate,"#65f2ec",11,"T");
+  if(!full) for(const p of islands) marker(p.gate,"#65f2ec",11,"T");
   for(const r of ruins) marker(r.door,"#ff9b55",10,"×");
   for(const f of fires) marker(doors[f.id],"#ff7146",10,"!");
   for(const cop of pursuit) marker(cop.officer.visible?cop.officer.position:cop,"#ff4054",9);
@@ -684,9 +695,10 @@ function arrivalPoint(r){
   const candidates=[];
   for(let i=0;i<24;i++){
     const a=pi*i/12;
-    const d=site?1.15+Math.min(site.w/Math.abs(Math.sin(a)),site.d/Math.abs(Math.cos(a))):r.model===boat?7:r.radius+1.4;
+    const d=site?1.15+Math.min(site.w/Math.abs(Math.sin(a)),site.d/Math.abs(Math.cos(a))):r.port?10:r.model===boat?7:r.radius+1.4;
     const x=wrap((site || v).x+d*Math.sin(a)),z=wrap((site || v).z+d*Math.cos(a));
     if(blocked(x,z,.42) || compounds.some(c=>insideSite(c,x,z)) ||
+      guards.some(g=>!g.down && distance({x,z},g)<1.3) ||
       rides.some(other=>!other.pos.stored && distance({x,z},other.pos)<other.radius+.55) ||
       traffic.some(car=>!car.taken && distance({x,z},car.mesh.position)<2.6)) continue;
     candidates.push({x,z,angle:Math.atan2(x-v.x,z-v.z)});
@@ -770,6 +782,8 @@ function showMap(){
     pins.push(p);
     $("places").append(b);
   }
+  pin(cityGate,"T",cityGate.name,"#65f2ec","À côté du pont Est · Choix de l’île sur place");
+  pin(petShop,"A",petShop.name,"#ffcf70","Chat et chien · Achat sur place");
   for(const p of islands.filter(p=>p.runway)) pin(p,"✈",p.name,"#ffe18b",p.door.vacant?"Piste · Terrain libre":"Piste · Maison");
   for(const p of places.filter(p=>p.type==="Aéroport")) pin(p,"✈",p.name,p.color,"Piste · Costa Vera");
   for(const p of ports) pin(p,"⚓",p.name,"#62cbe8","Quai surveillé · "+p.yacht);
@@ -912,7 +926,13 @@ $("use").onclick=interact;
 $("world").onpointerdown=e=>{
   if(cameraDrag) return;
   $("world").setPointerCapture(e.pointerId);
-  cameraDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+  cameraDrag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};
+};
+$("world").onpointerup=e=>{
+  if(!room?.decor || !ownsHome(room.door) || panel.open || cameraDrag?.id!==e.pointerId) return;
+  if(Math.hypot(e.clientX-cameraDrag.startX,e.clientY-cameraDrag.startY)>6) return;
+  const id=pickPart(room,camera,2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);
+  if(id) editHome(id);
 };
 $("world").onpointermove=e=>{
   if(cameraDrag?.id!==e.pointerId || panel.open) return;
@@ -1130,7 +1150,7 @@ function walk(dt,forward,turn){
   if(forward){
     const x=wrap(actor.x-Math.sin(actor.angle)*pace*dt*forward);
     const z=wrap(actor.z-Math.cos(actor.angle)*pace*dt*forward);
-    const free=(x,z)=>room?!roomBlocked(x,z):!blocked(x,z,.35,swimming ? .01:0) &&
+    const free=(x,z)=>room?!roomBlocked(x,z,true):!blocked(x,z,.35,swimming ? .01:0) &&
       !rides.some(r=>!r.pos.stored && distance({x,z},r.pos)<r.radius-.25) && passFence(actor,x,z);
     if(free(x,actor.z)) actor.x=x;
     if(free(actor.x,z)) actor.z=z;
@@ -1148,7 +1168,7 @@ function walk(dt,forward,turn){
     if(room && actor.z>room.half-.92 && Math.abs(actor.x)<1.12 && !actor.cart?.length){
       held.clear();
       releaseTouches();
-      return exitRoom();
+      return room.upper?changeFloor():exitRoom();
     }
     phase+=dt*(running?12:8);
     game.energy=Math.max(0,game.energy-dt*(swimming ? .09 : .018));
@@ -1218,10 +1238,14 @@ function step(dt,t){
   const forward=(down("z","w","arrowup")-down("s","arrowdown")) ||
     (game.driving ? pressing("gas")-pressing("reverse") : -stick.y);
   const turn=(down("d","arrowright")-down("q","a","arrowleft")) || stick.x;
+  const gate=nearbyGate();
+  const before=gate && (gate===cityGate?pos().x-296:pos().z-gate.z);
   if(game.driving){
     effort(-dt*12);
     drive(dt,forward,turn);
   } else walk(dt,forward,turn);
+  if(gate && before<0 && !game.heat && (gate===cityGate?
+    pos().x>=296 && Math.abs(pos().z-gate.z)<8.9:pos().z>=gate.z)) return gateMenu(gate);
   police(dt,t);
   if(route && distance(pos(),route)<(game.driving?8:4)) route=null;
 }
@@ -1256,9 +1280,11 @@ function updateHud(){
   const flying=airControl();
   let use="";
   if(room) use=roomHint();
+  else if(nearbyGate()) use=nearbyGate()===cityGate?"Tunnel des îles":"Tunnel vers la ville";
   else if(flying || flightDestination()) use=transport().landing?"Pilotage manuel":"Piste auto";
   else if(i>=0 && i===target() && (!game.driving || Math.abs(speed)<2)) use=places[i].name;
   else if(atGarage() && (!game.driving || Math.abs(speed)<2)) use=game.driving?"Garage de la maison":"Entrer au garage";
+  else if(nearShed()) use="Ouvrir le cabanon";
   else if(game.driving && nearPump() && Math.abs(speed)<2) use="Carburant";
   else if(game.driving && currentVehicle().tool && Math.abs(speed)<2) use=(transport().raised?"Baisser ":"Lever ")+currentVehicle().tool;
   else if(game.driving && currentVehicle().capacity && Math.abs(speed)<2) use="Chargement";
@@ -1296,10 +1322,11 @@ function frame(now){
   if(tunnelTrip && renderTunnel(now)) return;
   const elapsed=clamp((now-previous)/1000,0,.15);
   previous=now;
-  for(let dt=elapsed;dt>0;dt-=1/60) step(Math.min(dt,1/60),now/1000);
+  for(let dt=elapsed;dt>0 && !panel.open && !tunnelTrip;dt-=1/60) step(Math.min(dt,1/60),now/1000);
   player.visible=!game.driving;
   slideDoor();
   animateGarages(elapsed);
+  animateFamily(now*.001);
   if(!room) renderVehicles(now*.001);
   const dest=destination();
   beacon.visible=!!dest;

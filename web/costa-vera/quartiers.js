@@ -58,6 +58,7 @@ function animateGarages(dt){
     const p=pos();
     const open=ownsHome(d) && !d.vacant && !game.heat && !room && !(p.y>0) &&
       Math.abs(p.x-d.x-4.3)<(game.driving?5:2.4) && p.z>d.z && p.z-d.z<(game.driving?10:3);
+    if(open && game.driving) deliverCargo(d);
     const lift=clamp((d.lift || 0)+(open?1:-1)*dt*3.4,0,2.9);
     if(lift===(d.lift || 0)) continue;
     d.lift=lift;
@@ -191,13 +192,13 @@ function stockShelves(interior,goods,furniture,type){
   batch(stock,interior);
   return shelves;
 }
-function makeRoom(type){
+function makeRoom(type,wide=false,upper=false,stairs=false){
   if(type==="Mobilier") return makeShowroom();
   const interior=new T.Scene();
   const home=type==="Résidence",school=type==="École",shop=isShop({type});
   const garage=type==="Garage privé",clinic=type===hospital.type;
   const goods=shop?shopGoods(type):null;
-  let shelves,decor;
+  let shelves,decor,staircase;
   const walls=[], wood="#b1794d",ivory="#fff1d5",ink="#20374a";
   const accent=clinic?hospital.color:home?"#246c70":school?"#28564a":shop?"#b94232":"#34558b";
   const view=texture(512,(c,n)=>{
@@ -210,7 +211,7 @@ function makeRoom(type){
   interior.add(light,new T.HemisphereLight(0xffefdf,0xe0c2ae,1.62));
   let owner=interior;
   function furniture(color,x,z,w,h,d){
-    walls.push({x,z,w,d});
+    if(owner===interior) walls.push({x,z,w,d});
     box(owner,color,x,h/2,z,w,h,d);
   }
   const floor=texture(256,c=>{
@@ -232,19 +233,22 @@ function makeRoom(type){
       }
     }
   },5);
-  box(interior,new T.MeshStandardMaterial({map:floor}),0,-.08,0,14,.16,14);
-  box(interior,ivory,0,4.6,0,14,.2,14);
+  const extra=wide?5:0;
+  box(interior,new T.MeshStandardMaterial({map:floor}),extra/2,-.08,0,14+extra,.16,14);
+  box(interior,ivory,extra/2,4.6,0,14+extra,.2,14);
+  const paintWall=home?new T.MeshStandardMaterial({color:accent}):accent;
   for(const s of [-1,1]){
-    box(interior,ivory,s*7,2.25,0,.2,4.5,14);
-    box(interior,s>0?ivory:accent,0,2.25,s*7,14,4.5,.2);
+    const shift=s>0?extra:0;
+    box(interior,ivory,s*7+shift,2.25,0,.2,4.5,14);
+    box(interior,s>0?ivory:paintWall,extra/2,2.25,s*7,14+extra,4.5,.2);
     for(const z of [-3.6,.2,4]){
-      box(interior,ink,s*6.86,2.34,z,.15,2.86,2.99);
-      box(interior,windowMat,s*6.77,2.34,z,.05,2.64,2.75);
-      box(interior,ivory,s*6.71,2.34,z,.09,2.64,.08);
+      box(interior,ink,s*6.86+shift,2.34,z,.15,2.86,2.99);
+      box(interior,windowMat,s*6.77+shift,2.34,z,.05,2.64,2.75);
+      box(interior,ivory,s*6.71+shift,2.34,z,.09,2.64,.08);
     }
     if(!home) box(interior,lights,s*3,4.43,0,1.6,.08,4.5);
-    part(interior,tire,wood,s*5.95,.42,5.83,.41,.81,.41);
-    for(let i=0;i<6;i++) oval(interior,"#398250",s*5.95,1.22,5.83,.17,.81,.21).rotation.z=i*.55;
+    part(interior,tire,wood,s*5.95+shift,.42,5.83,.41,.81,.41);
+    for(let i=0;i<6;i++) oval(interior,"#398250",s*5.95+shift,1.22,5.83,.17,.81,.21).rotation.z=i*.55;
   }
   box(interior,ink,0,1.55,6.85,2.6,3.1,.12);
   box(interior,wood,0,1.49,6.75,2.3,2.98,.11);
@@ -258,7 +262,7 @@ function makeRoom(type){
   });
   box(interior,wood,0,2.67,-6.83,home?3.5:5.68,2.14,.12);
   box(interior,home?windowMat:new T.MeshBasicMaterial({map:label}),0,2.67,-6.74,home?3.29:5.4,1.9,.12);
-  const basket=home?groceries(interior,2.1,1.25,-5.7):null;
+  const basket=home && !upper?groceries(interior,2.1,1.25,-5.7):null;
   if(home){
     const originals={bed:group(interior),sofa:group(interior),table:group(interior)};
     owner=originals.bed;
@@ -272,16 +276,28 @@ function makeRoom(type){
     part(interior,tire,metal,-1.52,1.12,-5.62,.06,.65,.06);
     part(interior,tire,lights,-1.52,1.49,-5.62,.34,.43,.34);
     for(const x of [-4.84,-3.17]) oval(originals.bed,"#fffaf7",x,1,-5.43,.74,.195,.42);
-    furniture("#dec4a3",4,-5.9,5,1.1,1.4);
-    box(interior,ivory,4,1.17,-5.9,5.1,.15,1.47);
-    box(interior,ink,4,1.26,-5.9,1.6,.06,.99);
-    for(const x of [2.2,3.4,4.6,5.8]){
-      box(interior,wood,x,.56,-5.18,1.14,1.03,.07);
-      box(interior,metal,x,.93,-5.12,.39,.04,.05);
-      box(interior,ivory,x,2.73,-6.36,1.16,1.26,.78);
-      box(interior,metal,x,2.29,-5.93,.31,.05,.07);
+    if(upper){
+      furniture(wood,4,-5.9,4.8,1.08,1.45);
+      box(interior,ink,4,1.89,-5.9,3.8,1.98,.12);
+      box(interior,windowMat,4,1.89,-5.82,3.64,1.82,.05);
+    } else {
+      furniture("#dec4a3",4,-5.9,5,1.1,1.4);
+      box(interior,ivory,4,1.17,-5.9,5.1,.15,1.47);
+      box(interior,ink,4,1.26,-5.9,1.6,.06,.99);
+      for(const x of [2.2,3.4,4.6,5.8]){
+        box(interior,wood,x,.56,-5.18,1.14,1.03,.07);
+        box(interior,metal,x,.93,-5.12,.39,.04,.05);
+        box(interior,ivory,x,2.73,-6.36,1.16,1.26,.78);
+        box(interior,metal,x,2.29,-5.93,.31,.05,.07);
+      }
+      for(const x of [3.65,4.35]) part(interior,tire,metal,x,1.31,-5.9,.27,.03,.27);
     }
-    for(const x of [3.65,4.35]) part(interior,tire,metal,x,1.31,-5.9,.27,.03,.27);
+    if(wide){
+      pendant(interior,9.3,3.78,0);
+      box(interior,paintWall,9.45,.02,0,3.6,.03,6);
+      planter(interior,10.8,0,-5.86);
+    }
+    if(stairs) staircase=buildStairs(interior,walls);
     owner=originals.sofa;
     furniture(accent,4,2,2,.61,4.3);
     box(owner,accent,4.84,.94,2,.4,.82,4.3);
@@ -289,7 +305,7 @@ function makeRoom(type){
       box(owner,accent,4,.79,z,2,.45,.38);
       oval(owner,"#f0a755",4.35,.96,z<1 ? .75 : 3.25,.25,.41,.42).rotation.z=.34;
     }
-    decorateHome(interior,originals);
+    decorateHome(interior,originals,extra,upper);
     owner=originals.table;
     furniture(wood,1.35,.8,1.15,.56,2);
     box(owner,ink,1.3,.61,.45,.72,.08,.51);
@@ -336,6 +352,8 @@ function makeRoom(type){
         furniture(ink,x,z+.87,1,.53,.6);
         box(interior,ink,x,.74,z+1.12,1,.63,.1);
       }
+    } else if(type==="Animalerie"){
+      petDisplay(interior,walls);
     } else if(type==="BTP"){
       yardStock(interior,-6,-.6);
       yardStock(interior,2,-.6);
@@ -374,30 +392,34 @@ function makeRoom(type){
       }
     }
   }
-  return {interior,walls,windowMat,basket,goods,shelves,garage,decor,half:7};
+  return {interior,walls,windowMat,basket,goods,shelves,garage,decor,half:7,extra,upper,stairs,staircase,paintWall};
 }
 
 function enterRoom(id,resume=false,garage=false){
   const door=doors[id];
   const type=(resume?game.inside.garage:garage)?"Garage privé":door.type;
-  if(!interiors.has(type)) interiors.set(type,makeRoom(type));
-  room={...interiors.get(type),door};
+  room=type==="Résidence"?homeInterior(door,resume && game.inside.upper):standardInterior(type,door);
   if(!resume) game.inside={id,x:0,z:room.half-3.5,angle:0,garage};
   if(room.decor) applyDecor();
   if(room.garage) showStoredVehicle();
   if(roomBlocked(game.inside.x,game.inside.z)) Object.assign(game.inside,{x:0,z:3.5});
   if(room.basket){
     const mine=ownsHome(door);
-    if(mine){game.pantry+=game.baskets;game.baskets=0}
-    room.basket.visible=mine && game.pantry>0;
+    if(mine){
+      room.kitchen=kitchenFor(door);
+      room.kitchen.pantry+=game.baskets;
+      game.baskets=0;
+    }
+    room.basket.visible=mine && room.kitchen.pantry>0;
   }
   queueStart();
+  showFamily();
   room.interior.add(player);
   yaw=game.inside.angle;
   pitch=room.goods || room.garage || room.showroom ? .34 : .23;
   vertical=lookDelay=strikeTime=0;
   player.position.set(game.inside.x,.03,game.inside.z);
-  notify(room.garage?"Garage de la maison":room.goods?"Rayons sur les côtés · Caisse au fond":door.name);
+  notify(room.garage?"Garage de la maison":room.goods?"Rayons sur les côtés · Caisse au fond":door.name+(room.upper?" · Étage":""));
   save();
 }
 function exitRoom(){
@@ -407,6 +429,7 @@ function exitRoom(){
     game.raids[game.inside.id]=game.day;
   }
   if(room.garage) hideStoredVehicle();
+  household.removeFromParent();
   game.angle=room.door.side>0?1.88:-1.26;
   yaw=game.angle;
   pitch=.29;
@@ -422,10 +445,14 @@ function ownsHome(d){return d.index===game.home || !!d.island}
 function protectedHome(d){return !!d.island || d.index>=0 && d.index<3}
 function roomHint(){
   const p=game.inside;
+  if(nearStairs()) return room.upper?"Redescendre":"Monter à l’étage";
   if(p.z>room.half-2.45 && Math.abs(p.x)<2.4) return p.cart?.length?"Sortir sans payer · Police":"Sortir";
+  if(nearDirt()) return "Ménage";
   if(room.showroom) return nearbyDisplay()?.name || "Catalogue IKU";
   if(room.door.type===hospital.type) return "Parler au Dr Morel";
   if(room.door.type==="BTP") return "Kits de construction";
+  if(room.door.type==="Animalerie") return "Acheter un animal";
+  if(nearGabriel()) return "Parler à Gabriel";
   if(room.garage) return "Gérer mes véhicules";
   const shelf=nearShelf();
   if(shelf){
@@ -439,8 +466,8 @@ function roomHint(){
   }
   if(room.door.type==="Résidence"){
     if(!ownsHome(room.door)) return room.door.index>=0?"Emménager":"Cambrioler";
-    if(game.inside.x<-1.12 && game.inside.z<.3) return "Dormir";
-    if(game.inside.x>1 && game.inside.z<-2.9) return game.pantry?"Cuisiner · "+game.pantry+" panier(s)":"Acheter un panier à l’épicerie";
+    if(nearBed()) return "Dormir";
+    if(room.kitchen && p.x>1 && p.x<7 && p.z<-2.9) return room.kitchen.pantry?"Cuisiner · "+room.kitchen.pantry+" panier(s)":"Cuisine";
     return "Aménager ma maison";
   }
   const close=game.inside.z<=-.86 && Math.abs(game.inside.x)<=4;
@@ -449,7 +476,9 @@ function roomHint(){
 }
 function roomUse(){
   const p=game.inside,d=room.door;
+  if(nearStairs()) return changeFloor();
   if(p.z>room.half-2.45 && Math.abs(p.x)<2.4) return exitRoom();
+  if(nearDirt()) return cleaningMenu();
   if(room.showroom) return nearbyDisplay()?furnishingMenu(nearbyDisplay()):decorMenu();
   if(d.type===hospital.type){
     menu("Dr Morel","<p>Énergie · "+Math.ceil(game.energy)+" %</p><p>Tu peux te reposer ici avant de repartir.</p>");
@@ -460,6 +489,8 @@ function roomUse(){
     return action("Retour",dismiss);
   }
   if(d.type==="BTP") return supplyMenu();
+  if(d.type==="Animalerie") return petShopMenu();
+  if(nearGabriel()) return familyMenu();
   if(room.garage) return homeGarage();
   const shelf=nearShelf();
   if(shelf) return addToCart(shelf.id);
@@ -476,12 +507,12 @@ function roomUse(){
       return action("Retour",dismiss);
     }
     if(!ownsHome(d)) return shopMenu(d);
-    if(p.x<-1.12 && p.z<.3){
+    if(nearBed()){
       return sleepMenu();
-    } else if(p.x>1 && p.z<-2.9){
-      if(!game.pantry) return notify("Rapporte un panier de l’épicerie");
-      game.pantry--;game.wrappers++;
-      room.basket.visible=game.pantry>0;
+    } else if(room.kitchen && p.x>1 && p.x<7 && p.z<-2.9){
+      if(!room.kitchen.pantry) return fridgeMenu();
+      room.kitchen.pantry--;game.wrappers++;
+      room.basket.visible=room.kitchen.pantry>0;
       advanceTime(35);eat(100,16);save();notify("Repas préparé · Récupération progressive");
     } else return decorMenu();
     save();
@@ -499,10 +530,11 @@ function roomUse(){
   shopMenu(d);
 }
 
-function roomBlocked(x,z){
-  return Math.max(Math.abs(x),Math.abs(z))>room.half-.64 ||
+function roomBlocked(x,z,moving=false){
+  return Math.max(-x,x-(room.extra || 0),Math.abs(z))>room.half-.64 ||
     room.line?.some(n=>n.visible && Math.hypot(n.position.x-x,n.position.z-z)<.64) ||
-    room.walls.some(b=>b.display?.visible!==false && Math.abs(x-b.x)<b.w/2+.33 && Math.abs(z-b.z)<b.d/2+.33);
+    room.walls.some(b=>b.display?.visible!==false && insidePart(b,x,z,.33) &&
+      !(moving && room.decor && insidePart(b,game.inside.x,game.inside.z,.33)));
 }
 
 const ruins=[];
@@ -624,25 +656,44 @@ function updateFires(dt,t){
     });
   }
 }
+function fridgeMenu(){
+  const {pantry,fridge}=room.kitchen;
+  menu("Cuisine","<p>"+pantry+" panier(s) à cuisiner. Les courses livrées en camion sont rangées ici.</p>");
+  for(const item of Object.keys(fridge)) if(fridge[item]){
+    action("Prendre · "+cargoNames[item],()=>{
+      fridge[item]--;game[item]++;save();fridgeMenu();
+    },"Au frais · "+fridge[item]);
+  }
+  action("Retour",dismiss);
+}
 function throwItem(label,p){
   const outside=room || game.driving;
   const add=(name,key)=>{
+    const stock=key==="pantry"?room.kitchen:game;
     action(name,()=>{
-      game[key]--;
-      if(room) room.basket.visible=game.pantry>0;
+      stock[key]--;
+      if(room?.basket) room.basket.visible=room.kitchen.pantry>0;
       dropTrash({...p,item:key});
       dismiss();save();notify("Objet jeté");
-    }).disabled=!game[key] || litter.length>=40;
+    }).disabled=!stock[key] || litter.length>=40;
   };
   add("Jeter un emballage "+label,"wrappers");
   if(outside && game.drinks) add("Jeter un pack de jus "+label,"drinks");
-  if(outside && (room?game.pantry:game.baskets)) add("Jeter un panier "+label,room?"pantry":"baskets");
+  if(outside && (room?room.kitchen?.pantry:game.baskets)) add("Jeter un panier "+label,room?"pantry":"baskets");
 }
 function cityActions(){
   const door=nearDoor();
   const bin=bins.some(b=>!b.broken && distance(b,game)<3);
   const nearbyTrash=litter.findIndex(m=>!["barrel","crate"].includes(m.userData.item) && distance(m.position,game)<3);
-  menu("Actions",`<p>Énergie ${Math.ceil(game.energy)} % · Souffle ${Math.ceil(game.stamina)} % · Satiété ${Math.ceil(game.food)} %<br>Éveil ${Math.floor(game.awake/60)} h ${Math.floor(game.awake%60)} min${game.digest>0?" · Digestion en cours":""}</p><p>Paniers · ${game.baskets} sur toi, ${game.pantry} chez toi<br>Emballages · ${game.wrappers} à jeter, ${game.bag} ramassés</p>`);
+  const pantry=(room?.kitchen || kitchenFor(garageHome())).pantry;
+  menu("Actions",`<p>Énergie ${Math.ceil(game.energy)} % · Souffle ${Math.ceil(game.stamina)} % · Satiété ${Math.ceil(game.food)} %<br>Éveil ${Math.floor(game.awake/60)} h ${Math.floor(game.awake%60)} min${game.digest>0?" · Digestion en cours":""}</p><p>Paniers · ${game.baskets} sur toi, ${pantry} en cuisine<br>Emballages · ${game.wrappers} à jeter, ${game.bag} ramassés</p>`);
+  cleaningAction();
+  action("Animalerie",petShopMenu,"Animaux et accessoires · Achat direct",true);
+  if(room?.kitchen) action("Cuisine · Ouvrir le réfrigérateur",fridgeMenu);
+  action("Famille et animaux",familyMenu,game.family.stage<3?"Retrouver Gabriel au Sol Café":"Vie de famille et soins");
+  if(room?.decor && ownsHome(room.door)) action("Plan de la maison",editHome,"Agrandir et placer les meubles");
+  if(room?.stairs || room?.upper) action(room.upper?"Redescendre":"Monter à l’étage",()=>{dismiss();changeFloor()});
+  action("Mes maisons",chooseResidence,"Choisir mon domicile");
   if(game.driving && currentVehicle().capacity) action("Chargement · "+transport().cargo.length+"/"+currentVehicle().capacity,cargoMenu,"À l’arrêt · Objets à moins de 7 m").disabled=Math.abs(speed)>=2;
   if(room?.showroom || room?.decor && ownsHome(room.door)) action(room.showroom?"Catalogue IKU":"Aménager ma maison",decorMenu);
   else action("IKU · Mobilier",()=>{route=iku;dismiss()},"Afficher sur le GPS");
